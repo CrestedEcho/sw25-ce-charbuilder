@@ -9,10 +9,12 @@
         <div class="{{#if xpOverspent}}is-neg{{/if}}"><span>XP Left</span><strong>{{mutations.xpLeft}}</strong></div>
       </div>
 
-      <div class="cb-grid-2">
+      {{#if isGM}}<div class="cb-grid-2">
         <label class="cb-num-field"><span>Add / Correct XP</span><input type="number" data-field="xpDelta" value="{{state.xpDelta}}" /></label>
         <label class="cb-num-field"><span>Note / Session</span><input type="text" data-field="xpReason" value="{{state.xpReason}}" placeholder="e.g. Session 4 reward" /></label>
       </div>
+      <label>GM adjustment / override reason <input data-field="overrideReason" value="{{state.overrideReason}}" /></label>{{/if}}
+      {{#if errors.length}}<ul>{{#each errors}}<li class="is-neg">{{this}}</li>{{/each}}</ul>{{/if}}
 
       <h3 class="cb-subhead">Existing Classes (no refund below saved Lv)</h3>
       <div class="cb-lu-class-list">
@@ -73,7 +75,9 @@
         {{/each}}
       {{/if}}
 
-      <h3 class="cb-subhead">Ability Growths (+1 per Growth)</h3>
+      <h3 class="cb-subhead">Ability Growths</h3>
+      <p>Use CE’s Growth Roll to claim earned growths. Manual adjustments require GM approval.</p>
+      {{#if isGM}}
       <div class="cb-growth-grid">
         {{#each growthRows}}
           <div class="cb-growth-cell">
@@ -86,7 +90,7 @@
             </div>
           </div>
         {{/each}}
-      </div>
+      </div>{{/if}}
     </section>
 
     {{!-- Right Column: Learn a New Class --}}

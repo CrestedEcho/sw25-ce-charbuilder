@@ -15,3 +15,7 @@ https://github.com/CrestedEcho/sw25-ce-charbuilder/releases/latest/download/modu
 ```
 
 Requires the `sw25-ce` system (`>= 3.0.0`).
+
+### Development branch: safe guided workflow
+
+Requires the matching CE development character-rules API (runtime feature check, not a standalone replacement rules engine). This branch is intentionally not released or live-tested. The Builder creates **new characters only**; editing an existing actor via the old destructive workflow is disabled. Use Level Up for existing characters. Level Up adjusts only selected progression, checks for stale state, derives spent XP from class documents, and requires an explicit GM reason for manual XP/growth or RAW exceptions. Standard growth claims remain in CE's own Growth Roll. Missing catalog documents stop before committing. Class grants and equipped items use CE APIs. Race language prose is displayed for review, not converted into fake language names; some racial choices and non-structured prerequisites still require GM review. Before production release, verify creation, grants and rollback in an isolated Foundry v14 world.

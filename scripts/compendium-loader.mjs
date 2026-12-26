@@ -13,6 +13,8 @@ function summarizeRace(doc, sourceLabel) {
   const sys = doc.system ?? {};
   return {
     uuid: doc.uuid,
+    system: sys,
+    flags: doc.flags ?? {},
     name: doc.name,
     img: doc.img || "icons/svg/mystery-man.svg",
     source: sourceLabel,
@@ -37,6 +39,8 @@ function summarizeSkill(doc, sourceLabel) {
   const sys = doc.system ?? {};
   return {
     uuid: doc.uuid,
+    system: sys,
+    flags: doc.flags ?? {},
     name: doc.name,
     img: doc.img || "icons/svg/book.svg",
     source: sourceLabel,
@@ -50,6 +54,8 @@ function summarizeFeat(doc, sourceLabel) {
   const sys = doc.system ?? {};
   return {
     uuid: doc.uuid,
+    system: sys,
+    flags: doc.flags ?? {},
     name: doc.name,
     img: doc.img || "icons/svg/sword.svg",
     source: sourceLabel,
@@ -65,6 +71,8 @@ function summarizeEquipment(doc, sourceLabel) {
   const sys = doc.system ?? {};
   return {
     uuid: doc.uuid,
+    system: sys,
+    flags: doc.flags ?? {},
     name: doc.name,
     type: doc.type,
     img: doc.img || "icons/svg/item-bag.svg",
@@ -73,7 +81,8 @@ function summarizeEquipment(doc, sourceLabel) {
     reqstr: Number(sys.reqstr) || 0,
     rank: String(sys.rank || "").toUpperCase(),
     category: String(sys.category || doc.type || ""),
-    defense: Number(sys.defense) || 0,
+    defense: Number(sys.pp ?? sys.defense) || 0,
+    usage: sys.usage ?? "",
     dodge: Number(sys.dodge) || 0,
     power: Number(sys.power) || 0,
     description: sys.description || "",
@@ -114,6 +123,12 @@ export async function loadCatalog(force = false) {
         fields: [
           "type",
           "img",
+          "flags.sw25-ce",
+          "system.rules",
+          "system.autoFeats",
+          "system.usage",
+          "system.accpart",
+          "system.pp",
           "system.dice",
           "system.languages",
           "system.restricted",

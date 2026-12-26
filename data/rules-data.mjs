@@ -13,13 +13,13 @@ export const EXP_TABLE_B = toStepCosts(RULES_TABLES.expTables.B);
 
 export const CLASS_TABLE_BY_NAME = {
   fighter: "A", grappler: "A", "battle dancer": "A",
-  sorcerer: "A", conjurer: "A", priest: "A", "fairy tamer": "A", magitech: "A", artificer: "A", daemon: "A", druid: "A", abyssgazer: "A",
+  sorcerer: "A", conjurer: "A", priest: "A", "fairy tamer": "A", magitech: "A", artificer: "A", daemon: "A", daemonologist: "A", druid: "A", abyssgazer: "A", "abyss gazer": "A", bibliomancer: "A",
   fencer: "B", marksman: "B", shooter: "B",
-  scout: "B", ranger: "B", sage: "B", enhancer: "B", bard: "B", rider: "B", alchemist: "B", geomancer: "B", warleader: "B", darkhunter: "B",
+  scout: "B", ranger: "B", sage: "B", enhancer: "B", bard: "B", rider: "B", alchemist: "B", geomancer: "B", warleader: "B", darkhunter: "B", "dark hunter": "B", tactician: "B",
 };
 
 export const MAGIC_CLASSES = new Set([
-  "sorcerer", "conjurer", "priest", "fairy tamer", "magitech", "artificer", "daemon", "druid", "abyssgazer",
+  "sorcerer", "conjurer", "priest", "fairy tamer", "magitech", "artificer", "daemon", "daemonologist", "druid", "abyssgazer", "abyss gazer", "bibliomancer",
 ]);
 
 export const EVASION_CLASSES = new Set(["fighter", "fencer", "grappler", "battle dancer"]);
@@ -65,17 +65,20 @@ export const ADVENTURER_RANKS = [
 // Index all 41 races / 570 Birth & Background entries from backgrounds-data.mjs
 const RACE_BG_MAP = new Map();
 for (const [raceName, entries] of Object.entries(BACKGROUNDS_DATA.races ?? {})) {
-  RACE_BG_MAP.set(raceName.toLowerCase(), entries.map((e, idx) => ({
-    id: `${raceName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${idx}`,
+  RACE_BG_MAP.set(raceName.toLowerCase(), entries.flatMap((e, idx) => {
+    const options = (e.startingClasses ?? []).reduce((acc, entry)=>acc.flatMap(prefix=>String(entry).split(/\s+or\s+/i).map(c=>[...prefix,{name:c,level:1}])),[[]]);
+    const base = v => Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : String(v ?? "2d");
+    return options.map((classes, option) => ({
+    id: `${raceName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${idx}-${option}`,
     table: e.table || "",
     roll: e.roll || "",
     name: e.name,
-    xp: Number(e.startingXp) || 2000,
-    skill: Number(e.base?.skill) || 7,
-    body: Number(e.base?.body) || 7,
-    mind: Number(e.base?.mind) || 7,
-    classes: (e.startingClasses ?? []).map((cname) => ({ name: cname, level: 1 })),
-  })));
+    xp: Number(e.startingXp ?? 2000),
+    skill: base(e.base?.skill),
+    body: base(e.base?.body),
+    mind: base(e.base?.mind),
+    classes,
+  })); }));
 }
 
 /** Return all Birth & Background entries for a given race name, plus a Custom option. */

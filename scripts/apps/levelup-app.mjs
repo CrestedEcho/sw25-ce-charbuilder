@@ -1,8 +1,12 @@
 import { ABIL_META } from "../../data/rules-data.mjs";
 import { loadCatalog, resolveUuids } from "../compendium-loader.mjs";
-import { buildLevelUpMutations, buildLevelUpStateFromActor } from "../rules/actor-export.mjs";
+import { buildLevelUpMutations, buildLevelUpStateFromActor, levelSnapshot } from "../rules/actor-export.mjs";
 import { adventurerLevel, levelStepCost, unlockedFeatSlots } from "../rules/exp.mjs";
 
+import { requireCoreRules } from "../rules/ce-bridge.mjs";
+import { validateLevelUp } from "../rules/validation.mjs";
+
+const activeActors=new Set();
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -96,6 +100,8 @@ export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
       baseAdv,
       nextAdv,
       hpGain,
+      isGM:!!game.user.isGM,
+      errors:validateLevelUp(this.state,this.actor,mutations),
       newlyUnlockedSlots,
       feats: this.catalog.feats,
       growthRows,
@@ -126,6 +132,7 @@ export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const c = this.state.classes[idx];
       if (!c) return;
       c.targetLevel = Math.max(c.baseLevel, Math.min(15, c.targetLevel + (action === "cur-inc" ? 1 : -1)));
+      this._pruneFeats();
       return this.render();
     }
     if (action === "learn-class") {
@@ -138,7 +145,7 @@ export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
         exptable: s.exptable,
         skilltype: s.skilltype,
         baseLevel: 0,
-        targetLevel: 1,
+        targetLevel: 1,system:s.system,flags:s.flags,
       });
       return this.render();
     }
@@ -148,9 +155,11 @@ export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!c) return;
       c.targetLevel = Math.max(0, Math.min(15, c.targetLevel + (action === "new-inc" ? 1 : -1)));
       if (c.targetLevel === 0) this.state.newClasses.splice(idx, 1);
+      this._pruneFeats();
       return this.render();
     }
     if (action === "growth-inc" || action === "growth-dec") {
+      if(!game.user.isGM)return ui.notifications.warn("Use the system Growth roll to claim earned growths. Manual growth is GM only.");
       const k = el.dataset.key;
       const cur = Number(this.state.growths[k]) || 0;
       this.state.growths[k] = Math.max(0, cur + (action === "growth-inc" ? 1 : -1));
@@ -167,56 +176,80 @@ export class LevelUpApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _handleField(el) {
     const field = el.dataset.field;
-    if (field === "xpDelta") this.state.xpDelta = Number(el.value) || 0;
+    if (field === "xpDelta" && game.user.isGM) this.state.xpDelta = Number(el.value) || 0;
+    else if(field==="overrideReason"&&game.user.isGM)this.state.overrideReason=el.value;
     else if (field === "xpReason") this.state.xpReason = el.value;
     else if (field === "classSearch") this.classSearch = el.value;
     else if (field.startsWith("newFeat.")) {
       const lv = Number(field.split(".")[1]);
       const feat = this.catalog.feats.find((f) => f.uuid === el.value);
-      if (feat) this.state.newFeats[lv] = { uuid: feat.uuid, name: feat.name, img: feat.img };
+      if (feat) this.state.newFeats[lv] = { ...feat };
       else delete this.state.newFeats[lv];
     }
     this.render();
   }
 
+  _pruneFeats(){
+    const adv=adventurerLevel([...this.state.classes,...this.state.newClasses].map(c=>({level:c.targetLevel})));
+    for(const lv of Object.keys(this.state.newFeats))if(!unlockedFeatSlots(adv).includes(Number(lv)))delete this.state.newFeats[lv];
+  }
+
   async _applyToActor() {
+    if(this._committing||activeActors.has(this.actor?.id))return;
+    this._committing=true;activeActors.add(this.actor?.id);
+    const operationId=globalThis.foundry?.utils?.randomID?.()??Date.now().toString(36)+Math.random().toString(36).slice(2);
+    let createdIds=[],appliedClasses=false,committed=false;
+    const opts={sw25Slot:true};
+    let mutations;
     try {
-      const mutations = buildLevelUpMutations(this.state, this.actor);
-      const uuids = mutations.itemCreates.map((c) => c.uuid).filter(Boolean);
-      const resolved = await resolveUuids(uuids);
-
-      if (mutations.itemUpdates.length) {
-        await this.actor.updateEmbeddedDocuments("Item", mutations.itemUpdates);
+      const ce=requireCoreRules();
+      if(!this.actor?.isOwner||this.actor.type!=="character")throw new Error("Character ownership required.");
+      if(levelSnapshot(this.actor)!==this.state.snapshot)throw new Error("Actor progression changed since opening. Reset Pending and review.");
+      mutations=buildLevelUpMutations(this.state,this.actor);
+      const errors=validateLevelUp(this.state,this.actor,mutations,ce);
+      const gmAdjustment=Number(this.state.xpDelta)!==0||Object.values(this.state.growths).some(v=>v!==0);
+      if(errors.length||gmAdjustment){
+        if(!game.user.isGM)throw new Error([...errors,gmAdjustment?"Manual XP/growth is GM-only; claim growth using CE's growth roll.":""].filter(Boolean).join("; "));
+        if(!String(this.state.overrideReason??"").trim())throw new Error("Enter a GM adjustment/override reason: "+errors.join("; "));
+        if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Approve GM adjustment"},content:"Apply these explicit GM adjustments/deviations to the character?",rejectClose:false}))return;
       }
-
-      const toCreate = mutations.itemCreates.map((spec) => {
-        const base = spec.uuid && resolved[spec.uuid] ? JSON.parse(JSON.stringify(resolved[spec.uuid])) : null;
-        if (base) delete base._id;
-        if (spec.kind === "skill") {
-          const item = base ?? { name: spec.name, type: "skill", img: spec.img || "icons/svg/book.svg", system: {} };
-          item.system ??= {};
-          item.system.skilllevel = spec.level;
-          item.system.exptable = spec.exptable;
-          if (spec.skilltype) item.system.skilltype = spec.skilltype;
-          return item;
-        }
-        const feat = base ?? { name: spec.name, type: "combatability", img: spec.img || "icons/svg/sword.svg", system: {} };
-        feat.system ??= {};
-        feat.system.featSource = "slot";
-        feat.system.featLevel = spec.featLevel;
-        return feat;
+      const uuids=mutations.itemCreates.map(c=>c.uuid);
+      const resolved=await resolveUuids(uuids);
+      if(uuids.some(u=>!u||!resolved[u]))throw new Error("A class or feat document no longer exists. Refresh and re-select.");
+      if(levelSnapshot(this.actor)!==this.state.snapshot)throw new Error("Actor changed while resolving documents; Reset Pending.");
+      const toCreate=mutations.itemCreates.map(spec=>{
+        const base=structuredClone(resolved[spec.uuid]);delete base._id;
+        if(base.type!==spec.kind)throw new Error("Wrong item type for "+spec.name);
+        base.system??={};
+        base.flags??={};base.flags["sw25-ce-charbuilder"]={...base.flags["sw25-ce-charbuilder"],operationId};
+        if(spec.kind==="skill")Object.assign(base.system,{skilllevel:spec.level,exptable:spec.exptable,skilltype:spec.skilltype??base.system.skilltype});
+        else Object.assign(base.system,{featSource:"slot",featLevel:spec.featLevel,equip:true});
+        return base;
       });
-
-      if (toCreate.length) {
-        await this.actor.createEmbeddedDocuments("Item", toCreate);
-      }
-
+      // These writes only touch selected progression; class grants are deferred until committed.
+      if(toCreate.length){const created=await this.actor.createEmbeddedDocuments("Item",toCreate,opts);createdIds=created.map(i=>i.id);}
+      if(mutations.itemUpdates.length){appliedClasses=true;await this.actor.updateEmbeddedDocuments("Item",mutations.itemUpdates,opts);}
+      mutations.actorUpdate["flags.sw25-ce-charbuilder.lastOperation"]=operationId;
       await this.actor.update(mutations.actorUpdate);
+      committed=true;
+      try {
+        const ids=new Set([...mutations.itemUpdates.map(i=>i._id),...createdIds]);
+        for(const c of this.actor.items.filter(i=>i.type==="skill"&&ids.has(i.id)))await game.sw25.rules.syncGrants(this.actor,c,{prompt:true});
+      } catch(e){ui.notifications.warn("Level up saved; class grants need CE resync: "+e.message);}
       ui.notifications.info(`Applied level-up to "${this.actor.name}" (${mutations.spentNow} XP spent).`);
       this.close();
-    } catch (err) {
-      console.error("sw25-ce-charbuilder | Level-Up apply failed:", err);
-      ui.notifications.error(`Failed to apply level-up: ${err.message}`);
-    }
+    }catch(err){
+      console.error("sw25-ce-charbuilder | Level-Up apply failed:",err);
+      if(this.actor?.flags?.["sw25-ce-charbuilder"]?.lastOperation===operationId)committed=true;
+      const tagged=[...(this.actor?.items??[])].filter(i=>i.flags?.["sw25-ce-charbuilder"]?.operationId===operationId).map(i=>i.id);
+      createdIds=[...new Set([...createdIds,...tagged])];
+      if(!committed&&(createdIds.length||appliedClasses)){
+        try{
+          if(appliedClasses)await this.actor.updateEmbeddedDocuments("Item",this.state.classes.filter(c=>c.targetLevel>c.baseLevel).map(c=>({_id:c.itemId,"system.skilllevel":c.baseLevel})),opts);
+          if(createdIds.length)await this.actor.deleteEmbeddedDocuments("Item",createdIds,opts);
+        }catch(rollbackError){ui.notifications.error("Rollback incomplete. Review actor before retrying: "+rollbackError.message);}
+      }
+      ui.notifications.error("Failed to apply level-up: "+err.message);
+    } finally{this._committing=false;activeActors.delete(this.actor?.id);}
   }
 }

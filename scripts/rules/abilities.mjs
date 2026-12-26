@@ -20,7 +20,8 @@ export function parseRaceDice(raw = "") {
 /** ET p.64 Point Buy cost for a single ability's roll value (including race constant). Returns null if out of range. */
 export function pointBuyCostForRoll(diceRaw, totalRoll) {
   const { count, constant } = parseRaceDice(diceRaw);
-  const rawDie = Math.floor(num(totalRoll)) - constant;
+  if (!Number.isInteger(Number(totalRoll))) return null;
+  const rawDie = Number(totalRoll) - constant;
   const table = count === 1 ? POINT_BUY_1D : count === 2 ? POINT_BUY_2D : null;
   if (!table) return null;
   const key = String(rawDie);

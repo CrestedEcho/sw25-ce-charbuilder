@@ -1,6 +1,6 @@
 import { ABIL_KEYS, DEFAULT_POINT_BUY_BUDGET } from "../../data/rules-data.mjs";
 import { computeDerivedStats } from "./derived.mjs";
-import { expTableFor, totalLevelUpXpCost } from "./exp.mjs";
+import { expTableFor, totalLevelUpXpCost, cumulativeSpent, unlockedFeatSlots, adventurerLevel } from "./exp.mjs";
 
 const FLAG_SCOPE = "sw25-ce-charbuilder";
 
@@ -30,7 +30,7 @@ export function createDefaultState(overrides = {}) {
     vagrantFeats: false,
     featSlots: {}, // { 1: { uuid, name, img, ... }, 3: ... }
     extraFeats: [], // [{ uuid, name, img, ... }]
-    languages: [{ name: "Trade Common", speak: true, read: true, source: "All PCs" }],
+    languages: [{ name: "Trade Common", speak: true, read: true, source: "Race" }],
     equipment: [], // [{ uuid, name, type, img, price, qty, free, equipped, system }]
     details: {
       age: "",
@@ -62,14 +62,11 @@ export function buildActorUpdateData(state) {
     "system.attributes.honer.rank": state.details?.rank && state.details.rank !== "None" ? state.details.rank : "-",
     "system.attributes.honer.value": Number(state.reputation) || 0,
     "system.attributes.totalexp": derived.xpTotal,
-    "system.attributes.useexp": derived.xpSpent,
     "system.hp.value": derived.hp,
-    "system.hp.max": derived.hp,
     "system.mp.value": derived.mp,
-    "system.mp.max": derived.mp,
     "system.background": [state.details?.history, state.details?.motivation].filter(Boolean).join("\n\n"),
     "system.biography": state.details?.biography ?? "",
-    [`flags.${FLAG_SCOPE}.state`]: JSON.parse(JSON.stringify(state)),
+    [`flags.${FLAG_SCOPE}.state`]: { creationType:state.creationType, selectedRace:state.race?.name, background:state.background?.name, overrideReason:state.overrideReason??"" },
     [`flags.${FLAG_SCOPE}.xpLog`]: [...(state.xpLog ?? [])],
   };
 
@@ -79,6 +76,7 @@ export function buildActorUpdateData(state) {
     update[`system.abilities.${k}.dice`] = ab.diceRaw;
     update[`system.abilities.${k}.valuebase`] = ab.roll === "" ? 0 : ab.rollNum;
     update[`system.abilities.${k}.valuegrowth`] = ab.growth;
+    update[`system.abilities.${k}.valuemodify`] = ab.bonus;
   }
   return update;
 }
@@ -88,7 +86,7 @@ export function buildActorUpdateData(state) {
  * from wizard state. Race item itself is created separately (or first) so sw25-ce's applyRace hook
  * attaches racial abilities & startingItems cleanly.
  */
-export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
+export function buildEmbeddedItemsData(state, resolvedDocs = {}, {strict=false}={}) {
   const items = [];
   const cloneDoc = (uuid, fallback) => {
     const src = uuid && resolvedDocs[uuid] ? JSON.parse(JSON.stringify(resolvedDocs[uuid])) : null;
@@ -97,6 +95,7 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
       src.system ??= {};
       return src;
     }
+    if(strict) throw new Error("Could not resolve required catalog item "+(fallback.name??uuid));
     return fallback;
   };
 
@@ -117,7 +116,7 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
 
   // Slotted Combat Feats
   for (const [lvStr, feat] of Object.entries(state.featSlots ?? {})) {
-    if (!feat) continue;
+    if (!feat || !unlockedFeatSlots(adventurerLevel(state.classes)).includes(Number(lvStr))) continue;
     const item = cloneDoc(feat.uuid, {
       name: feat.name,
       type: "combatability",
@@ -126,6 +125,7 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
     });
     item.system.featSource = "slot";
     item.system.featLevel = Number(lvStr);
+    item.system.equip = true;
     items.push(item);
   }
 
@@ -166,8 +166,8 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
     if (item.system.quantity !== undefined || item.type === "item" || item.type === "consumable") {
       item.system.quantity = qty;
     }
-    if (eq.equipped && (item.type === "weapon" || item.type === "armor" || item.type === "accessory")) {
-      item.system.equip = true;
+    if (["weapon", "armor", "accessory"].includes(item.type)) {
+      item.system.equip = !!eq.equipped;
     }
     items.push(item);
   }
@@ -187,7 +187,7 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}) {
 export function buildLevelUpStateFromActor(actor) {
   const sys = actor?.system ?? {};
   const totalExp = Number(sys.attributes?.totalexp) || 0;
-  const useExp = Number(sys.attributes?.useexp) || 0;
+
   const items = [...(actor?.items ?? [])];
   const skills = items
     .filter((i) => i.type === "skill")
@@ -202,6 +202,7 @@ export function buildLevelUpStateFromActor(actor) {
       targetLevel: Number(i.system?.skilllevel) || 1,
     }));
 
+  const useExp = cumulativeSpent(skills);
   const existingSlotLevels = new Set(
     items
       .filter((i) => i.type === "combatability" && i.system?.featSource === "slot")
@@ -221,6 +222,7 @@ export function buildLevelUpStateFromActor(actor) {
     existingSlotLevels: [...existingSlotLevels],
     growths: Object.fromEntries(ABIL_KEYS.map((k) => [k, 0])),
     xpLog: [...(actor?.flags?.[FLAG_SCOPE]?.xpLog ?? [])],
+    snapshot: levelSnapshot(actor),
   };
 }
 
@@ -234,7 +236,6 @@ export function buildLevelUpMutations(luState, actor) {
 
   const actorUpdate = {
     "system.attributes.totalexp": nextTotalExp,
-    "system.attributes.useexp": nextUseExp,
   };
 
   for (const k of ABIL_KEYS) {
@@ -259,6 +260,8 @@ export function buildLevelUpMutations(luState, actor) {
       summary: leveled.map((e) => `${e.name} ${e.baseLevel}→${e.targetLevel}`).join(", "),
     });
   }
+  if(Object.values(luState.growths??{}).some(v=>v>0))log.push({date:stamp,type:"growth",allocations:{...luState.growths},reason:luState.xpReason});
+  if(luState.overrideReason)log.push({date:stamp,type:"override",reason:luState.overrideReason});
   actorUpdate[`flags.${FLAG_SCOPE}.xpLog`] = log;
 
   const itemUpdates = (luState.classes ?? [])
@@ -279,7 +282,7 @@ export function buildLevelUpMutations(luState, actor) {
     });
   }
   for (const [lvStr, feat] of Object.entries(luState.newFeats ?? {})) {
-    if (!feat) continue;
+    if (!feat||!unlockedFeatSlots(adventurerLevel(allEntries.map(c=>({level:c.targetLevel})))).includes(Number(lvStr)) || luState.existingSlotLevels?.includes(Number(lvStr))) continue;
     itemCreates.push({
       kind: "combatability",
       uuid: feat.uuid,
@@ -290,4 +293,16 @@ export function buildLevelUpMutations(luState, actor) {
   }
 
   return { spentNow, nextTotalExp, nextUseExp, xpLeft: nextTotalExp - nextUseExp, actorUpdate, itemUpdates, itemCreates };
+}
+
+/** Snapshot current progression before opening the panel; unrelated inventory is never replaced. */
+export function levelSnapshot(actor){
+ const s=actor?.system??{};
+ return JSON.stringify({
+  xp:Number(s.attributes?.totalexp)||0,
+  classes:[...(actor?.items??[])].filter(i=>i.type==="skill").map(i=>[i.id??i._id,i.name,i.system?.skilllevel,i.system?.exptable]).sort(),
+  feats:[...(actor?.items??[])].filter(i=>i.type==="combatability").map(i=>[i.id??i._id,i.name,i.system?.featSource,i.system?.featLevel]).sort(),
+  growths:Object.fromEntries(ABIL_KEYS.map(k=>[k,Number(s.abilities?.[k]?.valuegrowth)||0])),
+  log:actor?.flags?.[FLAG_SCOPE]?.xpLog??[]
+ });
 }

@@ -5,11 +5,14 @@ import { clearCatalogCache } from "./compendium-loader.mjs";
 const MODULE_ID = "sw25-ce-charbuilder";
 
 function openCreator(actor = null) {
-  new CharacterCreatorApp({ actor }).render(true);
+  if(!game.sw25?.characterRules) return ui.notifications.warn("This builder requires its matching CE development system.");
+  if(actor) return ui.notifications.warn("Builder only creates NEW characters. Use Level Up for existing actors.");
+  new CharacterCreatorApp().render(true);
 }
 
 function openLevelUp(actor) {
-  if (!actor || actor.type !== "character") {
+  if(!game.sw25?.characterRules) return ui.notifications.warn("This builder requires its matching CE development system.");
+  if (!actor || actor.type !== "character" || !actor.isOwner) {
     ui.notifications.warn("Level Up is available for Character actors.");
     return;
   }
@@ -47,6 +50,7 @@ Hooks.on("renderActorDirectory", (app, html) => {
 // 2. Add "Level Up" and "Builder" header buttons on sw25-ce Character sheets (AppV1 + AppV2 hooks)
 Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
   const actor = sheet?.actor;
+  if(!game.sw25?.characterRules) return ui.notifications.warn("This builder requires its matching CE development system.");
   if (!actor || actor.type !== "character" || !actor.isOwner) return;
   buttons.unshift(
     {
@@ -54,12 +58,6 @@ Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
       class: "sw25-cb-levelup-btn",
       icon: "fas fa-arrow-up",
       onclick: () => openLevelUp(actor),
-    },
-    {
-      label: "Builder",
-      class: "sw25-cb-builder-btn",
-      icon: "fas fa-hat-wizard",
-      onclick: () => openCreator(actor),
     },
   );
 });
@@ -74,12 +72,6 @@ Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
       icon: "fas fa-arrow-up",
       label: "Level Up",
       onClick: () => openLevelUp(actor),
-    },
-    {
-      action: "sw25-cb-builder",
-      icon: "fas fa-hat-wizard",
-      label: "Character Builder",
-      onClick: () => openCreator(actor),
     },
   );
 });

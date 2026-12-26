@@ -18,6 +18,8 @@ export function expTableFor(cls) {
 export function levelStepCost(table, level) {
   const lv = Math.max(0, Math.min(15, Math.floor(Number(level) || 0)));
   if (lv <= 0) return 0;
+  const shared=globalThis.game?.sw25?.characterRules?.cumulativeClassXp;
+  if(shared) return shared(table,lv)-shared(table,lv-1);
   return (table === "A" ? EXP_TABLE_A : EXP_TABLE_B)[lv] ?? 0;
 }
 
@@ -80,3 +82,10 @@ export function totalLevelUpXpCost(entries = []) {
     return sum + classExpCost(expTableFor(e), target, base);
   }, 0);
 }
+
+/** CE stores total earned XP, including the cost of the free starting classes. */
+export function cumulativeCreationBudget(state={}) {
+  const freeCost=(state.classes??[]).reduce((sum,c)=>sum+classExpCost(expTableFor(c),c.freeLevel??0),0);
+  return Number(state.startingXp||0)+Number(state.xpCorrection||0)+freeCost;
+}
+export function cumulativeSpent(classes=[]){return classes.reduce((sum,c)=>sum+classExpCost(expTableFor(c),c.level??c.baseLevel??0),0);}

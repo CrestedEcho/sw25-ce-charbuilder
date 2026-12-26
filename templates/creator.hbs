@@ -46,14 +46,15 @@
           {{/if}}
 
           <div class="cb-grid-3">
-            <label class="cb-num-field"><span>Starting XP</span><input type="number" data-field="startingXp" value="{{state.startingXp}}" /></label>
+            <label class="cb-num-field"><span>Unspent background XP</span><input type="number" data-field="startingXp" value="{{state.startingXp}}" /></label>
             <label class="cb-num-field"><span>XP Correction</span><input type="number" data-field="xpCorrection" value="{{state.xpCorrection}}" /></label>
             <label class="cb-num-field"><span>Starting Gamel</span><input type="number" data-field="startingMoney" value="{{state.startingMoney}}" /></label>
             <label class="cb-num-field"><span>Starting Growths</span><input type="number" data-field="startingGrowths" value="{{state.startingGrowths}}" /></label>
             <label class="cb-num-field"><span>Reputation</span><input type="number" data-field="reputation" value="{{state.reputation}}" /></label>
             <label class="cb-num-field"><span>Abyss Shards</span><input type="number" data-field="abyssShards" value="{{state.abyssShards}}" /></label>
           </div>
-          <p class="cb-hint">You can jump freely between any step at any time. All values are editable for homebrew or campaign rules.</p>
+          <p class="cb-hint">New characters only. RAW errors block creation unless the GM records and approves a homebrew override.</p>
+          {{#if isGM}}<label>GM override reason <input type="text" data-field="overrideReason" value="{{state.overrideReason}}" placeholder="Only required for explicit exceptions"></label>{{/if}}
         </section>
       {{/if}}
 
@@ -411,7 +412,7 @@
               <i class="fas fa-check-circle"></i>
               {{#if isEditingExisting}}Update Character Actor{{else}}Create Character Actor{{/if}}
             </button>
-            <p class="cb-hint">Creates/updates the <code>sw25-ce</code> Character Actor, applies the Race item (auto-granting racial abilities &amp; starting items), embeds all classes, feats, languages &amp; gear, and opens the sheet.</p>
+            <p class="cb-hint">Creates a new <code>sw25-ce</code> Character Actor, applies the Race item (auto-granting racial abilities &amp; starting items), embeds all classes, feats, languages &amp; gear, and opens the sheet.</p>
           </div>
         </section>
       {{/if}}

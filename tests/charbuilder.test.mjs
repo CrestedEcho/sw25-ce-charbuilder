@@ -156,7 +156,8 @@ test("Actor export & Level-Up mutation builders produce valid sw25-ce payloads",
   assert.equal(upd["system.abilities.dex.racevalue"], 9);
   assert.equal(upd["system.abilities.dex.valuebase"], 7);
   assert.equal(upd["system.abilities.dex.valuegrowth"], 1);
-  assert.equal(upd["system.attributes.useexp"], 1000);
+  assert.equal(upd["system.attributes.useexp"], undefined);
+  assert.equal(upd["system.attributes.totalexp"], 4000);
 
   const items = buildEmbeddedItemsData(state);
   assert.ok(items.some((i) => i.type === "skill" && i.name === "Sorcerer" && i.system.skilllevel === 2));
