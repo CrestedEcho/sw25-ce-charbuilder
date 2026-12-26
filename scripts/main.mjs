@@ -4,19 +4,29 @@ import { clearCatalogCache } from "./compendium-loader.mjs";
 
 const MODULE_ID = "sw25-ce-charbuilder";
 
-function openCreator(actor = null) {
+async function openCreator(actor = null) {
   if(!game.sw25?.characterRules) return ui.notifications.warn("This builder requires its matching CE development system.");
   if(actor) return ui.notifications.warn("Builder only creates NEW characters. Use Level Up for existing actors.");
-  new CharacterCreatorApp().render(true);
+  try {
+    return await new CharacterCreatorApp().render({force:true});
+  } catch (error) {
+    console.error("sw25-ce-charbuilder | Character Creator failed to open:", error);
+    ui.notifications.error(`Character Creator could not open: ${error.message ?? error}`);
+  }
 }
 
-function openLevelUp(actor) {
+async function openLevelUp(actor) {
   if(!game.sw25?.characterRules) return ui.notifications.warn("This builder requires its matching CE development system.");
   if (!actor || actor.type !== "character" || !actor.isOwner) {
     ui.notifications.warn("Level Up is available for Character actors.");
     return;
   }
-  new LevelUpApp({ actor }).render(true);
+  try {
+    return await new LevelUpApp({actor}).render({force:true});
+  } catch (error) {
+    console.error("sw25-ce-charbuilder | Level Up failed to open:", error);
+    ui.notifications.error(`Level Up could not open: ${error.message ?? error}`);
+  }
 }
 
 Hooks.once("init", () => {

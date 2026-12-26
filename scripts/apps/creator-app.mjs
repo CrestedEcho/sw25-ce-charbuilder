@@ -44,7 +44,8 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     super(options);
     this.actor = options.actor ?? null;
     const saved = this.actor?.flags?.["sw25-ce-charbuilder"]?.state;
-    this.state = saved
+    // ApplicationV2.state is a read-only lifecycle getter, not wizard data.
+    this.builderState = saved
       ? createDefaultState({ ...JSON.parse(JSON.stringify(saved)), actorId: this.actor.id })
       : createDefaultState({
           actorId: this.actor?.id ?? null,
@@ -69,24 +70,24 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
 
   async _prepareContext() {
     if (!this.catalog) this.catalog = await loadCatalog();
-    const derived = computeDerivedStats(this.state);
-    const issues = evaluateIssues(this.state, derived);
+    const derived = computeDerivedStats(this.builderState);
+    const issues = evaluateIssues(this.builderState, derived);
     const stepIdx = STEPS.findIndex((s) => s.id === this.step);
 
     // Filtered Races
     const rq = this.filters.raceSearch.trim().toLowerCase();
     const races = this.catalog.races
       .filter((r) => !rq || r.name.toLowerCase().includes(rq) || r.source.toLowerCase().includes(rq))
-      .map((r) => ({ ...r, selected: this.state.race?.uuid === r.uuid || this.state.race?.name === r.name }));
+      .map((r) => ({ ...r, selected: this.builderState.race?.uuid === r.uuid || this.builderState.race?.name === r.name }));
 
-    const births = birthsForRace(this.state.race?.name ?? "").map((b) => ({
+    const births = birthsForRace(this.builderState.race?.name ?? "").map((b) => ({
       ...b,
-      selected: this.state.background?.id === b.id,
+      selected: this.builderState.background?.id === b.id,
       classText: b.classes?.length ? b.classes.map((c) => `${c.name} Lv ${c.level}`).join(", ") : "None",
     }));
 
     // Abilities context
-    const pb = pointBuySummary(this.state.abilities, this.state.raceDice, this.state.pointBuyBudget);
+    const pb = pointBuySummary(this.builderState.abilities, this.builderState.raceDice, this.builderState.pointBuyBudget);
     const abilityRows = ABIL_KEYS.map((k) => {
       const a = derived.abilities[k];
       const pbCost = a.roll === "" ? null : pointBuyCostForRoll(a.diceRaw, a.roll);
@@ -95,7 +96,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
 
     // Classes context
     const cq = this.filters.classSearch.trim().toLowerCase();
-    const classByName = new Map(this.state.classes.map((c) => [c.name.toLowerCase(), c]));
+    const classByName = new Map(this.builderState.classes.map((c) => [c.name.toLowerCase(), c]));
     const classRows = this.catalog.skills
       .filter((s) => !cq || s.name.toLowerCase().includes(cq))
       .map((s) => {
@@ -110,12 +111,12 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     // Combat Feat slots
     const fq = this.filters.featSearch.trim().toLowerCase();
     const filteredFeats = this.catalog.feats.filter((f) => {
-      if (!this.state.vagrantFeats && f.vagrant) return false;
+      if (!this.builderState.vagrantFeats && f.vagrant) return false;
       return !fq || f.name.toLowerCase().includes(fq);
     });
     const featSlotRows = unlockedFeatSlots(derived.advLevel).map((lv) => ({
       level: lv,
-      picked: this.state.featSlots?.[lv] ?? null,
+      picked: this.builderState.featSlots?.[lv] ?? null,
     }));
 
     // Equipment context
@@ -127,21 +128,21 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
         if (this.filters.equipType !== "all" && e.type !== this.filters.equipType) return false;
         if (this.filters.equipRank !== "all" && e.rank !== this.filters.equipRank) return false;
         if (maxP != null && Number.isFinite(maxP) && e.price > maxP) return false;
-        if (this.filters.equipHideHeavy && e.reqstr > (this.state.classes.some(c=>c.name==="Fencer"&&c.level>0)&&!this.state.classes.some(c=>["Fighter","Grappler","Battle Dancer"].includes(c.name)&&c.level>0)?Math.ceil(strScore/2):strScore)) return false;
+        if (this.filters.equipHideHeavy && e.reqstr > (this.builderState.classes.some(c=>c.name==="Fencer"&&c.level>0)&&!this.builderState.classes.some(c=>["Fighter","Grappler","Battle Dancer"].includes(c.name)&&c.level>0)?Math.ceil(strScore/2):strScore)) return false;
         if (eq && !e.name.toLowerCase().includes(eq) && !e.category.toLowerCase().includes(eq)) return false;
         return true;
       })
       .slice(0, 120);
 
     const neededItems = [];
-    for (const c of this.state.classes) {
+    for (const c of this.builderState.classes) {
       if (c.level <= 0) continue;
       const list = CLASS_NEEDED_ITEMS[c.name.toLowerCase()];
       if (list) neededItems.push({ className: c.name, items: list.join(", ") });
     }
 
     return {
-      state: this.state,
+      state: this.builderState,
       derived,
       issues,
       steps: STEPS.map((s) => ({ ...s, active: s.id === this.step })),
@@ -149,7 +150,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       hasPrev: stepIdx > 0,
       hasNext: stepIdx < STEPS.length - 1,
       highLevels: HIGH_LEVEL_TABLE,
-      activeHighLevel: HIGH_LEVEL_TABLE.find((r) => r.id === String(this.state.highLevelTarget)) ?? HIGH_LEVEL_TABLE[0],
+      activeHighLevel: HIGH_LEVEL_TABLE.find((r) => r.id === String(this.builderState.highLevelTarget)) ?? HIGH_LEVEL_TABLE[0],
       races,
       births,
       abilityRows,
@@ -216,74 +217,74 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     }
     if (action === "dismiss-issue") {
       const id = el.dataset.id;
-      if (id && !this.state.dismissedIssues.includes(id)) this.state.dismissedIssues.push(id);
+      if (id && !this.builderState.dismissedIssues.includes(id)) this.builderState.dismissedIssues.push(id);
       return this.render();
     }
     if (action === "restore-issues") {
-      this.state.dismissedIssues = [];
+      this.builderState.dismissedIssues = [];
       return this.render();
     }
     if (action === "set-creation-type") {
-      this.state.creationType = el.dataset.type;
-      if (this.state.creationType === "normal") {
-        this.state.startingXp = this.state.background?.xp ?? 3000;
-        this.state.startingMoney = 1200;
-        this.state.startingGrowths = 0;
-        this.state.reputation = 0;
-        this.state.swordShards = 0;
-        this.state.abyssShards = 0;
+      this.builderState.creationType = el.dataset.type;
+      if (this.builderState.creationType === "normal") {
+        this.builderState.startingXp = this.builderState.background?.xp ?? 3000;
+        this.builderState.startingMoney = 1200;
+        this.builderState.startingGrowths = 0;
+        this.builderState.reputation = 0;
+        this.builderState.swordShards = 0;
+        this.builderState.abyssShards = 0;
       } else {
-        this._applyHighLevelPreset(this.state.highLevelTarget || "3-4");
+        this._applyHighLevelPreset(this.builderState.highLevelTarget || "3-4");
       }
       return this.render();
     }
     if (action === "select-race") {
       const race = this.catalog.races.find((r) => r.uuid === el.dataset.uuid);
       if (!race) return;
-      this.state.race = race;
-      this.state.raceDice = { ...race.dice };
-      this.state.background = null;
-      this.state.classes=[]; this.state.featSlots={}; this.state.extraFeats=[]; this.state.equipment=[];
-      this.state.abilities=createDefaultState().abilities; this.state.bases=createDefaultState().bases; this.rolledSets=[];
+      this.builderState.race = race;
+      this.builderState.raceDice = { ...race.dice };
+      this.builderState.background = null;
+      this.builderState.classes=[]; this.builderState.featSlots={}; this.builderState.extraFeats=[]; this.builderState.equipment=[];
+      this.builderState.abilities=createDefaultState().abilities; this.builderState.bases=createDefaultState().bases; this.rolledSets=[];
       this._syncRaceLanguages(race);
       return this.render();
     }
     if (action === "select-birth") {
-      const births = birthsForRace(this.state.race?.name ?? "");
+      const births = birthsForRace(this.builderState.race?.name ?? "");
       const birth = births.find((b) => b.id === el.dataset.birthId);
       if (!birth) return;
-      this.state.background = birth;
-      this.state.featSlots={}; this.state.extraFeats=[];
+      this.builderState.background = birth;
+      this.builderState.featSlots={}; this.builderState.extraFeats=[];
       if(birth.custom) this._applyBackgroundClasses([]);
       if (!birth.custom) {
-        this.state.bases = { skill: birth.skill, body: birth.body, mind: birth.mind };
-        for(const key of Object.keys(this.state.bases)) if(typeof this.state.bases[key]==="string"){
-          const die=await new Roll("2d6").evaluate(); this.state.bases[key]=die.total;
+        this.builderState.bases = { skill: birth.skill, body: birth.body, mind: birth.mind };
+        for(const key of Object.keys(this.builderState.bases)) if(typeof this.builderState.bases[key]==="string"){
+          const die=await new Roll("2d6").evaluate(); this.builderState.bases[key]=die.total;
           await die.toMessage?.({flavor:"Background "+key+" roll"});
         }
-        if (this.state.creationType === "normal") this.state.startingXp = birth.xp;
-        else this._applyHighLevelPreset(this.state.highLevelTarget || "3-4");
+        if (this.builderState.creationType === "normal") this.builderState.startingXp = birth.xp;
+        else this._applyHighLevelPreset(this.builderState.highLevelTarget || "3-4");
         this._applyBackgroundClasses(birth.classes ?? []);
       }
       return this.render();
     }
     if (action === "set-ability-mode") {
-      this.state.abilityMode = el.dataset.mode;
+      this.builderState.abilityMode = el.dataset.mode;
       return this.render();
     }
     if (action === "roll-one") {
       const k = el.dataset.key;
-      const parsed = parseRaceDice(this.state.raceDice[k]);
+      const parsed = parseRaceDice(this.builderState.raceDice[k]);
       const roll = await new Roll(parsed.formula).evaluate();
-      this.state.abilities[k].roll = roll.total;
+      this.builderState.abilities[k].roll = roll.total;
       await roll.toMessage?.({flavor:"Creation "+k.toUpperCase()+" roll"});
       return this.render();
     }
     if (action === "roll-all") {
       for (const k of ABIL_KEYS) {
-        const parsed = parseRaceDice(this.state.raceDice[k]);
+        const parsed = parseRaceDice(this.builderState.raceDice[k]);
         const roll = await new Roll(parsed.formula).evaluate();
-        this.state.abilities[k].roll = roll.total;
+        this.builderState.abilities[k].roll = roll.total;
         await roll.toMessage?.({flavor:"Creation "+k.toUpperCase()+" roll"});
       }
       return this.render();
@@ -294,7 +295,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
         const vals = {};
         let total = 0;
         for (const k of ABIL_KEYS) {
-          const parsed = parseRaceDice(this.state.raceDice[k]);
+          const parsed = parseRaceDice(this.builderState.raceDice[k]);
           const roll = await new Roll(parsed.formula).evaluate();
           vals[k] = roll.total;
           await roll.toMessage?.({flavor:"Creation set "+(s+1)+" "+k.toUpperCase()});
@@ -306,10 +307,10 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     }
     if (action === "apply-avg-growth") {
       const mode = el.dataset.mode;
-      const row = HIGH_LEVEL_TABLE.find((r) => r.id === String(this.state.highLevelTarget));
+      const row = HIGH_LEVEL_TABLE.find((r) => r.id === String(this.builderState.highLevelTarget));
       const dist = row?.averageGrowths?.[mode];
       if (Array.isArray(dist)) {
-        ABIL_KEYS.forEach((k, i) => { this.state.abilities[k].growth = dist[i] ?? 0; });
+        ABIL_KEYS.forEach((k, i) => { this.builderState.abilities[k].growth = dist[i] ?? 0; });
       }
       return this.render();
     }
@@ -317,28 +318,28 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       const idx = Number(el.dataset.index);
       const set = this.rolledSets[idx];
       if (!set) return;
-      for (const k of ABIL_KEYS) this.state.abilities[k].roll = set.vals[k];
+      for (const k of ABIL_KEYS) this.builderState.abilities[k].roll = set.vals[k];
       return this.render();
     }
     if (action === "class-inc" || action === "class-dec") {
       const name = el.dataset.name;
       const skill = this.catalog.skills.find((s) => s.name === name);
       if (!skill) return;
-      let entry = this.state.classes.find((c) => c.name.toLowerCase() === name.toLowerCase());
+      let entry = this.builderState.classes.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (!entry && action === "class-inc") {
         entry = { uuid: skill.uuid, name: skill.name, img: skill.img, exptable: skill.exptable, skilltype: skill.skilltype, level: 0, freeLevel: 0,system:skill.system,flags:skill.flags };
-        this.state.classes.push(entry);
+        this.builderState.classes.push(entry);
       }
       if (!entry) return;
       entry.level = Math.max(entry.freeLevel??0, Math.min(15, entry.level + (action === "class-inc" ? 1 : -1)));
       if (entry.level === 0 && !entry.freeLevel) {
-        this.state.classes = this.state.classes.filter((c) => c !== entry);
+        this.builderState.classes = this.builderState.classes.filter((c) => c !== entry);
       }
-      for(const lv of Object.keys(this.state.featSlots)) if(!unlockedFeatSlots(computeDerivedStats(this.state).advLevel).includes(Number(lv))) delete this.state.featSlots[lv];
+      for(const lv of Object.keys(this.builderState.featSlots)) if(!unlockedFeatSlots(computeDerivedStats(this.builderState).advLevel).includes(Number(lv))) delete this.builderState.featSlots[lv];
       return this.render();
     }
     if (action === "clear-feat-slot") {
-      delete this.state.featSlots[Number(el.dataset.level)];
+      delete this.builderState.featSlots[Number(el.dataset.level)];
       return this.render();
     }
     if (action === "add-extra-feat") {
@@ -346,36 +347,36 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       const sel = this.element.querySelector("[data-extra-feat-select]");
       const uuid = sel?.value;
       const feat = this.catalog.feats.find((f) => f.uuid === uuid);
-      if (feat && !this.state.extraFeats.some((f) => f.uuid === feat.uuid)) {
-        this.state.extraFeats.push({ ...feat });
+      if (feat && !this.builderState.extraFeats.some((f) => f.uuid === feat.uuid)) {
+        this.builderState.extraFeats.push({ ...feat });
       }
       return this.render();
     }
     if (action === "remove-extra-feat") {
       const idx = Number(el.dataset.index);
-      this.state.extraFeats.splice(idx, 1);
+      this.builderState.extraFeats.splice(idx, 1);
       return this.render();
     }
     if (action === "add-language") {
       const input = this.element.querySelector("[data-new-lang]");
       const name = String(input?.value ?? "").trim();
-      if (name && !this.state.languages.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
-        this.state.languages.push({ name, speak: true, read: true, source: "Custom" });
+      if (name && !this.builderState.languages.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+        this.builderState.languages.push({ name, speak: true, read: true, source: "Custom" });
       }
       return this.render();
     }
     if (action === "remove-language") {
-      this.state.languages.splice(Number(el.dataset.index), 1);
+      this.builderState.languages.splice(Number(el.dataset.index), 1);
       return this.render();
     }
     if (action === "buy-item") {
       const item = this.catalog.equipment.find((e) => e.uuid === el.dataset.uuid);
       if (!item) return;
       const free = !!game.user.isGM && !!this.filters.equipFreeMode;
-      const existing = this.state.equipment.find((e) => e.uuid === item.uuid && e.free === free);
+      const existing = this.builderState.equipment.find((e) => e.uuid === item.uuid && e.free === free);
       if (existing) existing.qty += 1;
       else {
-        this.state.equipment.push({
+        this.builderState.equipment.push({
           uuid: item.uuid,
           name: item.name,
           type: item.type,
@@ -392,21 +393,21 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       return this.render();
     }
     if (action === "remove-equipment") {
-      this.state.equipment.splice(Number(el.dataset.index), 1);
+      this.builderState.equipment.splice(Number(el.dataset.index), 1);
       return this.render();
     }
     if (action === "toggle-equip") {
-      const eq = this.state.equipment[Number(el.dataset.index)];
+      const eq = this.builderState.equipment[Number(el.dataset.index)];
       if (eq&&["weapon","armor","accessory"].includes(eq.type)) eq.equipped = !eq.equipped;
       return this.render();
     }
     if (action === "roll-history") {
       const pick = HISTORY_PROMPTS[Math.floor(Math.random() * HISTORY_PROMPTS.length)];
-      this.state.details.history = this.state.details.history ? `${this.state.details.history}\n${pick}` : pick;
+      this.builderState.details.history = this.builderState.details.history ? `${this.builderState.details.history}\n${pick}` : pick;
       return this.render();
     }
     if (action === "roll-motivation") {
-      this.state.details.motivation = MOTIVATION_PROMPTS[Math.floor(Math.random() * MOTIVATION_PROMPTS.length)];
+      this.builderState.details.motivation = MOTIVATION_PROMPTS[Math.floor(Math.random() * MOTIVATION_PROMPTS.length)];
       return this.render();
     }
     if (action === "finish-character") {
@@ -418,59 +419,59 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     const field = el.dataset.field;
     const val = el.type === "checkbox" ? el.checked : el.value;
 
-    if (field === "name") this.state.name = val;
-    else if(field==="overrideReason"&&game.user.isGM)this.state.overrideReason=val;
+    if (field === "name") this.builderState.name = val;
+    else if(field==="overrideReason"&&game.user.isGM)this.builderState.overrideReason=val;
     else if (field === "highLevelTarget") {
-      this.state.highLevelTarget = String(val || "3-4");
-      this._applyHighLevelPreset(this.state.highLevelTarget);
+      this.builderState.highLevelTarget = String(val || "3-4");
+      this._applyHighLevelPreset(this.builderState.highLevelTarget);
       return this.render();
     } else if (["startingXp", "xpCorrection", "startingMoney", "startingGrowths", "reputation", "swordShards", "abyssShards", "pointBuyBudget"].includes(field)) {
       if(!game.user.isGM)return;
-      this.state[field] = Number(val) || 0;
+      this.builderState[field] = Number(val) || 0;
       return this.render();
     } else if (field.startsWith("base.")) {
-      this.state.bases[field.split(".")[1]] = Number(val) || 0;
+      this.builderState.bases[field.split(".")[1]] = Number(val) || 0;
       return this.render();
     } else if (field.startsWith("ab.")) {
       const [, k, prop] = field.split(".");
-      this.state.abilities[k][prop] = val === "" ? "" : Number(val);
+      this.builderState.abilities[k][prop] = val === "" ? "" : Number(val);
       return this.render();
     } else if (field === "vagrantFeats") {
-      this.state.vagrantFeats = !!val;
+      this.builderState.vagrantFeats = !!val;
       return this.render();
     } else if (field.startsWith("featSlot.")) {
       const lv = Number(field.split(".")[1]);
       const feat = this.catalog.feats.find((f) => f.uuid === val);
-      if (feat) this.state.featSlots[lv] = { ...feat };
-      else delete this.state.featSlots[lv];
+      if (feat) this.builderState.featSlots[lv] = { ...feat };
+      else delete this.builderState.featSlots[lv];
       return this.render();
     } else if (field.startsWith("lang.")) {
       const [, idxStr, prop] = field.split(".");
-      const lang = this.state.languages[Number(idxStr)];
+      const lang = this.builderState.languages[Number(idxStr)];
       if (lang) lang[prop] = !!val;
     } else if (field.startsWith("details.")) {
-      this.state.details[field.split(".")[1]] = val;
+      this.builderState.details[field.split(".")[1]] = val;
     }
   }
 
   _applyHighLevelPreset(tierId) {
     const row = HIGH_LEVEL_TABLE.find((r) => r.id === String(tierId));
     if (!row) return;
-    const bgBaseXp = this.state.background?.xp ?? 3000;
-    this.state.startingXp = bgBaseXp + row.additionalXp;
-    this.state.startingMoney = row.gamel;
-    this.state.startingGrowths = row.growths;
-    this.state.reputation = row.rep;
-    this.state.swordShards = row.swordShards;
-    this.state.abyssShards = row.abyssShards;
+    const bgBaseXp = this.builderState.background?.xp ?? 3000;
+    this.builderState.startingXp = bgBaseXp + row.additionalXp;
+    this.builderState.startingMoney = row.gamel;
+    this.builderState.startingGrowths = row.growths;
+    this.builderState.reputation = row.rep;
+    this.builderState.swordShards = row.swordShards;
+    this.builderState.abyssShards = row.abyssShards;
   }
 
   _applyBackgroundClasses(bgClasses) {
     // Reconcile old free classes instead of silently granting extra XP.
-    this.state.classes=this.state.classes.map(c=>({...c,level:c.level-(c.freeLevel??0),freeLevel:0})).filter(c=>c.level>0);
+    this.builderState.classes=this.builderState.classes.map(c=>({...c,level:c.level-(c.freeLevel??0),freeLevel:0})).filter(c=>c.level>0);
     for (const bc of bgClasses) {
       const skill = this.catalog.skills.find((s) => s.name.toLowerCase() === bc.name.toLowerCase());
-      let entry = this.state.classes.find((c) => c.name.toLowerCase() === bc.name.toLowerCase());
+      let entry = this.builderState.classes.find((c) => c.name.toLowerCase() === bc.name.toLowerCase());
       if(!skill) {ui.notifications.warn("Missing required class: "+bc.name+". Refresh catalog before creating.");continue;}
       if (!entry) {
         entry = {
@@ -482,7 +483,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
           level: bc.level,
           freeLevel: bc.level,system:skill.system,flags:skill.flags,
         };
-        this.state.classes.push(entry);
+        this.builderState.classes.push(entry);
       } else {
         entry.freeLevel = bc.level;
         entry.level += bc.level;
@@ -491,12 +492,12 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
   }
 
   _syncRaceLanguages(race) {
-    const kept = this.state.languages.filter((l) => l.source !== "Race" && l.source !== "All PCs");
+    const kept = this.builderState.languages.filter((l) => l.source !== "Race" && l.source !== "All PCs");
     const name=String(race.name??"").toLowerCase();
     const fixed={human:["Trade Common"],elf:["Trade Common","Elvish"],shadow:["Trade Common","Shadow"],dwarf:["Trade Common","Dwarven"],fluorite:["Trade Common"],abyssborn:["Trade Common"]};
     for(const language of fixed[name]??[])if(!kept.some(l=>l.name.toLowerCase()===language.toLowerCase()))kept.push({name:language,speak:true,read:true,source:"Race"});
     // Descriptive race prose is NOT a list of language names; player selects remaining languages manually.
-    this.state.languages = kept;
+    this.builderState.languages = kept;
   }
 
   async _commitToFoundry() {
@@ -507,28 +508,28 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     try {
       const ce=requireCoreRules();
       if(!ce.applyRace||!ce.equipToSlot||!ce.slotAccepts||!ce.ensureDefaultChecks)throw new Error("Updated CE race and equipment APIs unavailable.");
-      const issues=evaluateIssues(this.state,computeDerivedStats(this.state));
+      const issues=evaluateIssues(this.builderState,computeDerivedStats(this.builderState));
       const blocked=blockingIssues(issues);
       if(blocked.length){
         if(!game.user.isGM)throw new Error(blocked.map(i=>i.message).join("; "));
-        if(!String(this.state.overrideReason??"").trim())throw new Error("Resolve all errors or enter a GM homebrew override reason: "+blocked.map(i=>i.message).join("; "));
+        if(!String(this.builderState.overrideReason??"").trim())throw new Error("Resolve all errors or enter a GM homebrew override reason: "+blocked.map(i=>i.message).join("; "));
         if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Approve rule deviations"},content:"Create this new character with the explicitly recorded GM override?",rejectClose:false}))return;
       }
-      const uuids=[this.state.race?.uuid,...this.state.classes.filter(c=>c.level>0).map(c=>c.uuid),...Object.values(this.state.featSlots).map(f=>f?.uuid),...this.state.extraFeats.map(f=>f.uuid),...this.state.equipment.map(e=>e.uuid)];
+      const uuids=[this.builderState.race?.uuid,...this.builderState.classes.filter(c=>c.level>0).map(c=>c.uuid),...Object.values(this.builderState.featSlots).map(f=>f?.uuid),...this.builderState.extraFeats.map(f=>f.uuid),...this.builderState.equipment.map(e=>e.uuid)];
       const resolved=await resolveUuids(uuids);
       if(uuids.some(u=>!u||!resolved[u]))throw new Error("One or more catalog entries cannot be resolved. Refresh catalog and re-select.");
-      const expected=[[this.state.race,"race"],...this.state.classes.filter(c=>c.level>0).map(c=>[c,"skill"]),...Object.values(this.state.featSlots).map(f=>[f,"combatability"]),...this.state.extraFeats.map(f=>[f,"combatability"]),...this.state.equipment.map(e=>[e,e.type])];
+      const expected=[[this.builderState.race,"race"],...this.builderState.classes.filter(c=>c.level>0).map(c=>[c,"skill"]),...Object.values(this.builderState.featSlots).map(f=>[f,"combatability"]),...this.builderState.extraFeats.map(f=>[f,"combatability"]),...this.builderState.equipment.map(e=>[e,e.type])];
       for(const [entry,type] of expected){
         const doc=resolved[entry.uuid];
         if(doc.type!==type||doc.name!==entry.name)throw new Error("Catalog identity changed for "+entry.name+". Refresh and re-select.");
         entry.system=doc.system;entry.flags=doc.flags;
       }
       // The resolved documents are authoritative even when catalog changed during a wizard session.
-      const postErrors=blockingIssues(evaluateIssues(this.state,computeDerivedStats(this.state)));
+      const postErrors=blockingIssues(evaluateIssues(this.builderState,computeDerivedStats(this.builderState)));
       if(postErrors.some(i=>!blocked.some(b=>b.id===i.id)))throw new Error("Catalog rules changed; review the new validation errors before creating.");
-      const actorUpdate=buildActorUpdateData(this.state);
-      const items=buildEmbeddedItemsData(this.state,resolved,{strict:true});
-      const raceObj=structuredClone(resolved[this.state.race.uuid]);delete raceObj._id;
+      const actorUpdate=buildActorUpdateData(this.builderState);
+      const items=buildEmbeddedItemsData(this.builderState,resolved,{strict:true});
+      const raceObj=structuredClone(resolved[this.builderState.race.uuid]);delete raceObj._id;
       if(raceObj.type!=="race")throw new Error("Invalid race item.");
       // Create a new actor only. No existing actor is ever mutated or deleted by this workflow.
       actor=await Actor.create({name:actorUpdate.name,type:"character",img:actorUpdate.img,flags:{"sw25-ce":{managedRacialChecks:true}}},{sw25SkipDefaultChecks:true});

@@ -64,7 +64,7 @@ test("shared CE derived preview receives native documents with flags and rules",
  try{assert.equal(computeDerivedStats(state).mp,45);}finally{delete globalThis.game;}
 });
 test("entry point cannot overwrite existing actor or apply unapproved level-up",async()=>{
- globalThis.foundry={applications:{api:{ApplicationV2:class{close(){}},HandlebarsApplicationMixin:X=>X}}};
+ globalThis.foundry={applications:{api:{ApplicationV2:class{get state(){return 0;} close(){}},HandlebarsApplicationMixin:X=>X}}};
  const notifications=[];globalThis.ui={notifications:{warn:x=>notifications.push(x),error:x=>notifications.push(x)}};
  globalThis.game={user:{isGM:false},sw25:{characterRules:{previewCharacter(){},validateEquipment:()=>[],validateClasses:()=>[],validateFeats:()=>[]}}};
  try{
@@ -74,13 +74,13 @@ test("entry point cannot overwrite existing actor or apply unapproved level-up",
     deleteEmbeddedDocuments(){throw Error("must not delete!");},createEmbeddedDocuments(){throw Error("must not create!");},updateEmbeddedDocuments(){throw Error("must not update!");},update(){throw Error("must not update!");}};
    const creator=new CharacterCreatorApp({actor}); await creator._commitToFoundry();
    assert.match(notifications.at(-1),/Existing actors/);
-   const lu=new LevelUpApp({actor});lu.state.classes[0].targetLevel=3;
+   const lu=new LevelUpApp({actor});lu.builderState.classes[0].targetLevel=3;
    await lu._applyToActor();assert.match(notifications.at(-1),/Not enough earned XP/);
  }finally{delete globalThis.game;delete globalThis.foundry;delete globalThis.ui;}
 });
 
 test("valid level-up only writes selected class and cumulative ledger; does not replace inventory",async()=>{
- globalThis.foundry={applications:{api:{ApplicationV2:class{close(){}},HandlebarsApplicationMixin:X=>X}}};
+ globalThis.foundry={applications:{api:{ApplicationV2:class{get state(){return 0;} close(){}},HandlebarsApplicationMixin:X=>X}}};
  const notices=[];globalThis.ui={notifications:{info:x=>notices.push(x),warn:x=>notices.push(x),error:x=>notices.push(x)}};
  globalThis.game={user:{isGM:false},sw25:{characterRules:{previewCharacter(){},validateEquipment:()=>[],validateClasses:()=>[],validateFeats:()=>[]},rules:{syncGrants:async()=>{}}}};
  try{
@@ -91,8 +91,28 @@ test("valid level-up only writes selected class and cumulative ledger; does not 
      deleteEmbeddedDocuments(){throw Error("must not delete!");},createEmbeddedDocuments(){throw Error("must not create!");},
      async updateEmbeddedDocuments(_kind,updates){assert.deepEqual(updates,[{_id:"s","system.skilllevel":3}]);fighter.system.skilllevel=3;},
      async update(patch){assert.equal(patch["system.attributes.totalexp"],5000);assert.equal(patch["system.attributes.useexp"],undefined);assert.ok(patch["flags.sw25-ce-charbuilder.lastOperation"]);}};
-   const lu=new LevelUpApp({actor});lu.state.classes[0].targetLevel=3;await lu._applyToActor();
+   const lu=new LevelUpApp({actor});lu.builderState.classes[0].targetLevel=3;await lu._applyToActor();
    assert.equal(fighter.system.skilllevel,3);assert.equal(actor.items[1],sword);assert.equal(sword.system.equip,true);
    assert.match(notices.at(-1),/Applied level-up/);
  }finally{delete globalThis.game;delete globalThis.foundry;delete globalThis.ui;}
+});
+
+test("ApplicationV2 read-only state stays intact while both wizard contexts prepare",async()=>{
+  globalThis.foundry={applications:{api:{ApplicationV2:class{get state(){return 0;}},HandlebarsApplicationMixin:X=>X}}};
+  globalThis.game={user:{isGM:true},items:[],packs:[]};
+  try {
+    const {CharacterCreatorApp}=await import("../scripts/apps/creator-app.mjs");
+    const {LevelUpApp}=await import("../scripts/apps/levelup-app.mjs");
+    const creator=new CharacterCreatorApp();
+    assert.equal(creator.state,0);
+    const createContext=await creator._prepareContext();
+    assert.equal(createContext.state,creator.builderState);
+    assert.equal(createContext.step,"start");
+    const actor={id:"fixture",type:"character",name:"Fixture",isOwner:true,system:{attributes:{totalexp:3000},abilities:{}},items:[{id:"s",name:"Fighter",type:"skill",system:{skilllevel:1,exptable:"A"}}],flags:{}};
+    const levelup=new LevelUpApp({actor});
+    assert.equal(levelup.state,0);
+    const context=await levelup._prepareContext();
+    assert.equal(context.state,levelup.builderState);
+    assert.equal(context.currentClasses[0].targetLevel,1);
+  }finally{delete globalThis.foundry;delete globalThis.game;}
 });
