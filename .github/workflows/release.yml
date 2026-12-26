@@ -2,36 +2,78 @@ name: Release Foundry Module
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths: [module.json]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: sw25-ce-charbuilder-release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Run regression tests
         run: node --test tests/*.test.mjs
-      - name: Package module.zip
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "$TAG" != v* ]]; then
-            VER=$(node -p "require('./module.json').version")
-            TAG="v${VER}"
-          fi
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          mkdir -p /tmp/pkg/sw25-ce-charbuilder
-          cp -r module.json README.md data lang scripts styles templates /tmp/pkg/sw25-ce-charbuilder/
-          (cd /tmp/pkg && zip -r "$GITHUB_WORKSPACE/module.zip" sw25-ce-charbuilder)
-      - name: Publish GitHub Release
+      - name: Verify JavaScript syntax
+        run: find scripts tests -name '*.mjs' -print0 | xargs -0 -n1 node --check
+      - name: Determine release
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" module.zip module.json \
-            --title "SW2.5 CE Character Creator $TAG" \
-            --notes "Release $TAG of Sword World 2.5 CE — Character Creator & Level-Up for Foundry VTT (v13–14)." \
-            || gh release upload "$TAG" module.zip module.json --clobber
+          set -euo pipefail
+          TAG="v$(node -p "require('./module.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$TAG" ]]; then
+            echo "Tag must match module.json version"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists; leaving it unchanged."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package and verify module
+        if: steps.version.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pkg/sw25-ce-charbuilder"
+          cp -r module.json README.md data lang scripts styles templates "$RUNNER_TEMP/pkg/sw25-ce-charbuilder/"
+          (cd "$RUNNER_TEMP/pkg" && zip -qr "$GITHUB_WORKSPACE/module.zip" sw25-ce-charbuilder)
+          unzip -t module.zip
+          python3 - <<'PY'
+          import json, os, zipfile
+          with zipfile.ZipFile("module.zip") as z:
+              assert z.testzip() is None
+              base="sw25-ce-charbuilder/"
+              manifest=json.loads(z.read(base+"module.json"))
+              assert "v"+manifest["version"]==os.environ["RELEASE_TAG"]
+              assert manifest==json.load(open("module.json"))
+              for name in manifest["esmodules"]+manifest["styles"]+[x["path"] for x in manifest["languages"]]:
+                  assert base+name in z.namelist(), name
+          PY
+      - name: Publish immutable release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" module.zip module.json --target "$GITHUB_SHA" \
+            --draft --title "SW2.5 CE Character Creator $TAG" \
+            --notes "Safe character creation and Level Up, shared CE character rules, RAW validation, and the Foundry v14 application startup fix. Requires SW25 CE.43 or newer."
+          assets="$(gh release view "$TAG" --json assets --jq '[.assets[].name] | sort | join(",")')"
+          test "$assets" = "module.json,module.zip"
+          gh release edit "$TAG" --draft=false --latest
