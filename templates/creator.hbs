@@ -1,0 +1,486 @@
+<div class="cb-shell">
+  {{!-- Top Stepper Bar --}}
+  <nav class="cb-stepper">
+    {{#each steps}}
+      <button type="button" class="cb-step-btn {{#if active}}is-active{{/if}}" data-action="go-step" data-step="{{id}}">
+        <span class="cb-step-num">{{num}}</span>
+        <span class="cb-step-label">{{label}}</span>
+      </button>
+    {{/each}}
+    <button type="button" class="cb-icon-btn cb-refresh-btn" data-action="refresh-catalog" title="Refresh Compendium Catalog">
+      <i class="fas fa-sync-alt"></i>
+    </button>
+  </nav>
+
+  <div class="cb-body">
+    {{!-- Main Step Content --}}
+    <main class="cb-main-scroll">
+      {{#if (eq step "start")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">1. Start &amp; Creation Rules</h2>
+          <div class="cb-field-row">
+            <label>Character Name</label>
+            <input type="text" data-field="name" value="{{state.name}}" placeholder="e.g. Alistair of Raxia" />
+          </div>
+
+          <div class="cb-toggle-group">
+            <button type="button" class="cb-pill {{#if (eq state.creationType 'normal')}}is-active{{/if}}" data-action="set-creation-type" data-type="normal">
+              Normal Creation (CR I)
+            </button>
+            <button type="button" class="cb-pill {{#if (eq state.creationType 'highlevel')}}is-active{{/if}}" data-action="set-creation-type" data-type="highlevel">
+              High-Level Creation (CR III p.73)
+            </button>
+          </div>
+
+          {{#if (eq state.creationType "highlevel")}}
+            <div class="cb-field-row">
+              <label>High-Level Tier (CR III)</label>
+              <select data-field="highLevelTarget">
+                {{#each highLevels}}
+                  <option value="{{id}}" {{#if (eq ../state.highLevelTarget id)}}selected{{/if}}>
+                    Lv {{label}} (+{{additionalXp}} XP, {{growths}} Growths, {{gamel}} G, {{rep}} Rep, {{abyssShards}} Abyss Shards)
+                  </option>
+                {{/each}}
+              </select>
+            </div>
+          {{/if}}
+
+          <div class="cb-grid-3">
+            <label class="cb-num-field"><span>Starting XP</span><input type="number" data-field="startingXp" value="{{state.startingXp}}" /></label>
+            <label class="cb-num-field"><span>XP Correction</span><input type="number" data-field="xpCorrection" value="{{state.xpCorrection}}" /></label>
+            <label class="cb-num-field"><span>Starting Gamel</span><input type="number" data-field="startingMoney" value="{{state.startingMoney}}" /></label>
+            <label class="cb-num-field"><span>Starting Growths</span><input type="number" data-field="startingGrowths" value="{{state.startingGrowths}}" /></label>
+            <label class="cb-num-field"><span>Reputation</span><input type="number" data-field="reputation" value="{{state.reputation}}" /></label>
+            <label class="cb-num-field"><span>Abyss Shards</span><input type="number" data-field="abyssShards" value="{{state.abyssShards}}" /></label>
+          </div>
+          <p class="cb-hint">You can jump freely between any step at any time. All values are editable for homebrew or campaign rules.</p>
+        </section>
+      {{/if}}
+
+      {{#if (eq step "race")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">2. Race &amp; Background</h2>
+          <div class="cb-toolbar">
+            <input type="search" data-filter="raceSearch" value="{{filters.raceSearch}}" placeholder="Search races from compendiums & world..." />
+            <span class="cb-muted">{{races.length}} race(s) loaded</span>
+          </div>
+
+          <div class="cb-card-grid">
+            {{#each races}}
+              <button type="button" class="cb-choice-card {{#if selected}}is-selected{{/if}}" data-action="select-race" data-uuid="{{uuid}}">
+                <img src="{{img}}" alt="{{name}}" />
+                <div class="cb-choice-info">
+                  <strong>{{name}}</strong>
+                  <small>{{source}}</small>
+                </div>
+              </button>
+            {{/each}}
+          </div>
+
+          {{#if state.race}}
+            <div class="cb-race-summary">
+              <h3>{{state.race.name}}</h3>
+              <p><strong>Dice:</strong> DEX {{state.race.dice.dex}} · AGI {{state.race.dice.agi}} · STR {{state.race.dice.str}} · VIT {{state.race.dice.vit}} · INT {{state.race.dice.int}} · MND {{state.race.dice.mnd}}</p>
+              {{#if state.race.languages}}<p><strong>Languages:</strong> {{state.race.languages}}</p>{{/if}}
+              {{#if state.race.restricted}}<p><strong>Restrictions:</strong> {{state.race.restricted}}</p>{{/if}}
+              {{#if state.race.abilities}}<p><strong>Racial Abilities:</strong> {{state.race.abilities}}</p>{{/if}}
+            </div>
+
+            <h3 class="cb-subhead">Birth &amp; Background ({{births.length}} options)</h3>
+            <div class="cb-birth-list">
+              {{#each births}}
+                <button type="button" class="cb-birth-row {{#if selected}}is-selected{{/if}}" data-action="select-birth" data-birth-id="{{id}}">
+                  <div class="cb-birth-main">
+                    <strong>{{name}}</strong>
+                    <span class="cb-muted">{{table}}{{#if roll}} ({{roll}}){{/if}}</span>
+                  </div>
+                  <div class="cb-birth-meta">
+                    <span>Skill {{skill}} / Body {{body}} / Mind {{mind}}</span>
+                    <span>Base XP: {{xp}}</span>
+                    <span>Classes: {{classText}}</span>
+                  </div>
+                </button>
+              {{/each}}
+            </div>
+          {{/if}}
+        </section>
+      {{/if}}
+
+      {{#if (eq step "abilities")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">3. Ability Scores</h2>
+          <div class="cb-toggle-group">
+            <button type="button" class="cb-pill {{#if (eq state.abilityMode 'dice')}}is-active{{/if}}" data-action="set-ability-mode" data-mode="dice">
+              Roll Dice (CR I)
+            </button>
+            <button type="button" class="cb-pill {{#if (eq state.abilityMode 'pointbuy')}}is-active{{/if}}" data-action="set-ability-mode" data-mode="pointbuy">
+              Point Buy (ET p.64)
+            </button>
+          </div>
+
+          <div class="cb-grid-3 cb-bases-bar">
+            <label class="cb-num-field"><span>Base Skill (DEX/AGI)</span><input type="number" data-field="base.skill" value="{{state.bases.skill}}" /></label>
+            <label class="cb-num-field"><span>Base Body (STR/VIT)</span><input type="number" data-field="base.body" value="{{state.bases.body}}" /></label>
+            <label class="cb-num-field"><span>Base Mind (INT/MND)</span><input type="number" data-field="base.mind" value="{{state.bases.mind}}" /></label>
+          </div>
+
+          {{#if (eq state.abilityMode "dice")}}
+            <div class="cb-toolbar">
+              <button type="button" class="cb-btn" data-action="roll-all"><i class="fas fa-dice"></i> Roll All A–F</button>
+              <button type="button" class="cb-btn" data-action="roll-3-sets"><i class="fas fa-dice-d6"></i> Roll 3 Sets &amp; Pick</button>
+            </div>
+            {{#if rolledSets.length}}
+              <div class="cb-rolled-sets">
+                {{#each rolledSets}}
+                  <button type="button" class="cb-set-card" data-action="pick-rolled-set" data-index="{{@index}}">
+                    <strong>Set {{index}}</strong> (Sum {{total}})
+                    <small>DEX {{vals.dex}} · AGI {{vals.agi}} · STR {{vals.str}} · VIT {{vals.vit}} · INT {{vals.int}} · MND {{vals.mnd}}</small>
+                  </button>
+                {{/each}}
+              </div>
+            {{/if}}
+          {{else}}
+            <div class="cb-pb-bar {{#unless pointBuy.valid}}is-over{{/unless}}">
+              <span><strong>ET p.64 Point Buy Total:</strong> {{pointBuy.spent}} / Cap {{pointBuy.budget}} (must be &le; {{pointBuy.budget}})</span>
+              <label class="cb-inline-num">Cap: <input type="number" data-field="pointBuyBudget" value="{{state.pointBuyBudget}}" /></label>
+            </div>
+          {{/if}}
+
+          {{#if (eq state.creationType "highlevel")}}
+            <div class="cb-toolbar">
+              <span><strong>High-Level Growths:</strong> {{derived.totalGrowthsSpent}} / {{state.startingGrowths}}</span>
+              {{#if activeHighLevel.averageGrowths.balanced}}
+                <button type="button" class="cb-btn" data-action="apply-avg-growth" data-mode="balanced">Apply Balanced Preset</button>
+              {{/if}}
+              {{#if activeHighLevel.averageGrowths.focused}}
+                <button type="button" class="cb-btn" data-action="apply-avg-growth" data-mode="focused">Apply Focused Preset</button>
+              {{/if}}
+            </div>
+          {{/if}}
+
+          <table class="cb-table">
+            <thead>
+              <tr>
+                <th>Ability</th>
+                <th>Base</th>
+                <th>Dice</th>
+                <th>Roll / Pick</th>
+                {{#if (eq state.abilityMode "pointbuy")}}<th>Pts</th>{{/if}}
+                <th>Growth</th>
+                <th>Bonus</th>
+                <th>Total</th>
+                <th>Mod</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{#each abilityRows}}
+                <tr>
+                  <td><strong>{{label}}</strong> <small class="cb-muted">({{letter}})</small></td>
+                  <td>{{base}}</td>
+                  <td>
+                    {{diceFormula}}
+                    {{#if (eq ../state.abilityMode "dice")}}
+                      <button type="button" class="cb-mini-btn" data-action="roll-one" data-key="{{key}}" title="Roll {{diceFormula}}"><i class="fas fa-dice-d6"></i></button>
+                    {{/if}}
+                  </td>
+                  <td><input type="number" class="cb-cell-input" data-field="ab.{{key}}.roll" value="{{roll}}" min="{{minRoll}}" max="{{maxRoll}}" /></td>
+                  {{#if (eq ../state.abilityMode "pointbuy")}}
+                    <td>{{#if (eq pbCost null)}}—{{else}}{{pbCost}}{{/if}}</td>
+                  {{/if}}
+                  <td><input type="number" class="cb-cell-input" data-field="ab.{{key}}.growth" value="{{growth}}" min="0" /></td>
+                  <td><input type="number" class="cb-cell-input" data-field="ab.{{key}}.bonus" value="{{bonus}}" /></td>
+                  <td><strong>{{score}}</strong></td>
+                  <td><span class="cb-mod-badge">+{{mod}}</span></td>
+                </tr>
+              {{/each}}
+            </tbody>
+          </table>
+        </section>
+      {{/if}}
+
+      {{#if (eq step "classes")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">4. Classes, Combat Feats &amp; Languages</h2>
+          <div class="cb-toolbar">
+            <input type="search" data-filter="classSearch" value="{{filters.classSearch}}" placeholder="Filter classes..." />
+            <span class="cb-muted">Adv Lv {{derived.advLevel}} · XP Left: {{derived.xpRemaining}}</span>
+          </div>
+
+          <div class="cb-class-grid">
+            {{#each classRows}}
+              <div class="cb-class-row {{#if level}}is-learned{{/if}}">
+                <div class="cb-class-name">
+                  <img src="{{img}}" alt="{{name}}" />
+                  <div>
+                    <strong>{{name}}</strong>
+                    <small>Table {{exptable}}{{#if freeLevel}} · Free Lv {{freeLevel}}{{/if}}{{#if nextCost}} · Next: {{nextCost}} XP{{/if}}</small>
+                  </div>
+                </div>
+                <div class="cb-stepper-ctrl">
+                  <button type="button" class="cb-mini-btn" data-action="class-dec" data-name="{{name}}" {{#unless canDec}}disabled{{/unless}}>−</button>
+                  <span class="cb-lv-val">{{level}}</span>
+                  <button type="button" class="cb-mini-btn" data-action="class-inc" data-name="{{name}}" {{#unless canInc}}disabled{{/unless}}>+</button>
+                </div>
+              </div>
+            {{/each}}
+          </div>
+
+          <h3 class="cb-subhead">Combat Feats (1 Slot per Odd Adventurer Level)</h3>
+          <div class="cb-toolbar">
+            <input type="search" data-filter="featSearch" value="{{filters.featSearch}}" placeholder="Filter combat feats..." />
+            <label class="cb-check"><input type="checkbox" data-field="vagrantFeats" {{#if state.vagrantFeats}}checked{{/if}} /> Include Vagrant Feats</label>
+          </div>
+
+          {{#if featSlotRows.length}}
+            <div class="cb-feat-slots">
+              {{#each featSlotRows}}
+                <div class="cb-feat-slot-row">
+                  <span class="cb-slot-badge">AL {{level}}</span>
+                  <select data-field="featSlot.{{level}}">
+                    <option value="">— Choose Combat Feat —</option>
+                    {{#each ../filteredFeats}}
+                      <option value="{{uuid}}" {{#if (eq ../picked.uuid uuid)}}selected{{/if}}>{{name}}{{#if cond}} ({{cond}}){{/if}}</option>
+                    {{/each}}
+                  </select>
+                  {{#if picked}}
+                    <button type="button" class="cb-mini-btn" data-action="clear-feat-slot" data-level="{{level}}" title="Clear">×</button>
+                  {{/if}}
+                </div>
+              {{/each}}
+            </div>
+          {{else}}
+            <p class="cb-hint">Raise any class to Lv 1 to unlock your first Combat Feat slot.</p>
+          {{/if}}
+
+          <div class="cb-toolbar">
+            <select data-extra-feat-select>
+              <option value="">— Add Extra / Bonus Feat (outside slots) —</option>
+              {{#each filteredFeats}}
+                <option value="{{uuid}}">{{name}}</option>
+              {{/each}}
+            </select>
+            <button type="button" class="cb-btn" data-action="add-extra-feat">Add Extra Feat</button>
+          </div>
+          {{#if state.extraFeats.length}}
+            <ul class="cb-chip-list">
+              {{#each state.extraFeats}}
+                <li>{{name}} <button type="button" data-action="remove-extra-feat" data-index="{{@index}}">×</button></li>
+              {{/each}}
+            </ul>
+          {{/if}}
+
+          <h3 class="cb-subhead">Languages</h3>
+          <table class="cb-table">
+            <thead><tr><th>Language</th><th>Source</th><th>Speak</th><th>Read</th><th></th></tr></thead>
+            <tbody>
+              {{#each state.languages}}
+                <tr>
+                  <td>{{name}}</td>
+                  <td class="cb-muted">{{source}}</td>
+                  <td><input type="checkbox" data-field="lang.{{@index}}.speak" {{#if speak}}checked{{/if}} /></td>
+                  <td><input type="checkbox" data-field="lang.{{@index}}.read" {{#if read}}checked{{/if}} /></td>
+                  <td><button type="button" class="cb-mini-btn" data-action="remove-language" data-index="{{@index}}">×</button></td>
+                </tr>
+              {{/each}}
+            </tbody>
+          </table>
+          <div class="cb-toolbar">
+            <input type="text" data-new-lang placeholder="Add language (e.g. Arcana, Elven, Magitech)..." />
+            <button type="button" class="cb-btn" data-action="add-language">Add Language</button>
+          </div>
+        </section>
+      {{/if}}
+
+      {{#if (eq step "equipment")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">5. Equipment Shop</h2>
+          {{#if neededItems.length}}
+            <div class="cb-needed-box">
+              <strong>Recommended Class Gear:</strong>
+              {{#each neededItems}}
+                <span class="cb-needed-tag">{{className}}: {{items}}</span>
+              {{/each}}
+            </div>
+          {{/if}}
+
+          <div class="cb-toolbar cb-wrap">
+            <input type="search" data-filter="equipSearch" value="{{filters.equipSearch}}" placeholder="Search equipment..." />
+            <select data-filter="equipType">
+              <option value="all" {{#if (eq filters.equipType "all")}}selected{{/if}}>All Types</option>
+              <option value="weapon" {{#if (eq filters.equipType "weapon")}}selected{{/if}}>Weapons</option>
+              <option value="armor" {{#if (eq filters.equipType "armor")}}selected{{/if}}>Armor &amp; Shields</option>
+              <option value="accessory" {{#if (eq filters.equipType "accessory")}}selected{{/if}}>Accessories</option>
+              <option value="item" {{#if (eq filters.equipType "item")}}selected{{/if}}>Items</option>
+              <option value="consumable" {{#if (eq filters.equipType "consumable")}}selected{{/if}}>Consumables</option>
+            </select>
+            <input type="number" class="cb-narrow-input" data-filter="equipMaxPrice" value="{{filters.equipMaxPrice}}" placeholder="Max G" />
+            <label class="cb-check"><input type="checkbox" data-filter="equipHideHeavy" {{#if filters.equipHideHeavy}}checked{{/if}} /> Hide Req STR &gt; {{derived.abilities.str.score}}</label>
+            <label class="cb-check"><input type="checkbox" data-filter="equipFreeMode" {{#if filters.equipFreeMode}}checked{{/if}} /> GM Free Take (0 G)</label>
+          </div>
+
+          {{#if state.equipment.length}}
+            <h3 class="cb-subhead">Inventory Cart ({{derived.moneySpent}} G spent · {{derived.moneyRemaining}} G left)</h3>
+            <table class="cb-table">
+              <thead><tr><th>Item</th><th>Qty</th><th>Cost</th><th>Equip</th><th></th></tr></thead>
+              <tbody>
+                {{#each state.equipment}}
+                  <tr>
+                    <td>{{name}} {{#if free}}<span class="cb-free-tag">FREE</span>{{/if}}</td>
+                    <td>{{qty}}</td>
+                    <td>{{#if free}}0 G{{else}}{{price}} G{{/if}}</td>
+                    <td><button type="button" class="cb-mini-btn" data-action="toggle-equip" data-index="{{@index}}">{{#if equipped}}Equipped{{else}}Stowed{{/if}}</button></td>
+                    <td><button type="button" class="cb-mini-btn" data-action="remove-equipment" data-index="{{@index}}">×</button></td>
+                  </tr>
+                {{/each}}
+              </tbody>
+            </table>
+          {{/if}}
+
+          <h3 class="cb-subhead">Catalog ({{equipCatalog.length}} shown)</h3>
+          <div class="cb-equip-list">
+            {{#each equipCatalog}}
+              <div class="cb-equip-row">
+                <img src="{{img}}" alt="{{name}}" />
+                <div class="cb-equip-info">
+                  <strong>{{name}}</strong>
+                  <small>{{type}}{{#if rank}} · Rank {{rank}}{{/if}}{{#if reqstr}} · Req STR {{reqstr}}{{/if}}{{#if defense}} · Def {{defense}}{{/if}} · {{source}}</small>
+                </div>
+                <span class="cb-price">{{price}} G</span>
+                <button type="button" class="cb-btn" data-action="buy-item" data-uuid="{{uuid}}">
+                  {{#if ../filters.equipFreeMode}}Take{{else}}Buy{{/if}}
+                </button>
+              </div>
+            {{/each}}
+          </div>
+        </section>
+      {{/if}}
+
+      {{#if (eq step "details")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">6. Character Details</h2>
+          <div class="cb-grid-3">
+            <label class="cb-num-field"><span>Age</span><input type="text" data-field="details.age" value="{{state.details.age}}" /></label>
+            <label class="cb-num-field"><span>Gender</span><input type="text" data-field="details.gender" value="{{state.details.gender}}" /></label>
+            <label class="cb-num-field"><span>Faith / Deity</span><input type="text" data-field="details.faith" value="{{state.details.faith}}" /></label>
+          </div>
+          <div class="cb-field-row">
+            <label>Adventurer Rank</label>
+            <select data-field="details.rank">
+              {{#each ranks}}
+                <option value="{{this}}" {{#if (eq ../state.details.rank this)}}selected{{/if}}>{{this}}</option>
+              {{/each}}
+            </select>
+          </div>
+          <div class="cb-field-row">
+            <div class="cb-label-bar"><label>History</label><button type="button" class="cb-mini-btn" data-action="roll-history"><i class="fas fa-dice"></i> Roll Prompt</button></div>
+            <textarea rows="3" data-field="details.history">{{state.details.history}}</textarea>
+          </div>
+          <div class="cb-field-row">
+            <div class="cb-label-bar"><label>Reason for Adventuring</label><button type="button" class="cb-mini-btn" data-action="roll-motivation"><i class="fas fa-dice"></i> Roll Prompt</button></div>
+            <textarea rows="2" data-field="details.motivation">{{state.details.motivation}}</textarea>
+          </div>
+          <div class="cb-field-row">
+            <label>Biography &amp; Notes</label>
+            <textarea rows="4" data-field="details.biography">{{state.details.biography}}</textarea>
+          </div>
+        </section>
+      {{/if}}
+
+      {{#if (eq step "review")}}
+        <section class="cb-panel">
+          <h2 class="cb-ribbon">7. Review &amp; Create Character</h2>
+          <div class="cb-review-grid">
+            <div><strong>Name:</strong> {{state.name}}</div>
+            <div><strong>Race:</strong> {{#if state.race}}{{state.race.name}}{{else}}—{{/if}}</div>
+            <div><strong>Background:</strong> {{#if state.background}}{{state.background.name}}{{else}}—{{/if}}</div>
+            <div><strong>Adventurer Lv:</strong> {{derived.advLevel}}</div>
+            <div><strong>HP / MP:</strong> {{derived.hp}} / {{derived.mp}}</div>
+            <div><strong>Fort / Will:</strong> {{derived.fortitude}} / {{derived.willpower}}</div>
+            <div><strong>XP Remaining:</strong> {{derived.xpRemaining}} / {{derived.xpTotal}}</div>
+            <div><strong>Gamel Remaining:</strong> {{derived.moneyRemaining}} / {{derived.moneyTotal}} G</div>
+          </div>
+
+          <h3 class="cb-subhead">Classes</h3>
+          <p>{{#each state.classes}}{{name}} Lv {{level}}{{#unless @last}}, {{/unless}}{{else}}None{{/each}}</p>
+
+          <h3 class="cb-subhead">Equipment ({{state.equipment.length}} items)</h3>
+          <p>{{#each state.equipment}}{{name}} ×{{qty}}{{#unless @last}}, {{/unless}}{{else}}None{{/each}}</p>
+
+          <div class="cb-finish-box">
+            <button type="button" class="cb-btn cb-btn-primary" data-action="finish-character">
+              <i class="fas fa-check-circle"></i>
+              {{#if isEditingExisting}}Update Character Actor{{else}}Create Character Actor{{/if}}
+            </button>
+            <p class="cb-hint">Creates/updates the <code>sw25-ce</code> Character Actor, applies the Race item (auto-granting racial abilities &amp; starting items), embeds all classes, feats, languages &amp; gear, and opens the sheet.</p>
+          </div>
+        </section>
+      {{/if}}
+    </main>
+
+    {{!-- Sticky Right Summary Sidebar --}}
+    <aside class="cb-sidebar-scroll">
+      <div class="cb-side-header">
+        <div class="cb-side-title">
+          <strong>{{#if state.name}}{{state.name}}{{else}}Unnamed Adventurer{{/if}}</strong>
+          <small>{{#if state.race}}{{state.race.name}}{{else}}No Race{{/if}} · Adv Lv {{derived.advLevel}}</small>
+        </div>
+      </div>
+
+      <div class="cb-stat-grid">
+        <div class="cb-stat-box is-hp" title="{{derived.hpBreakdown}}"><span>HP</span><strong>{{derived.hp}}</strong></div>
+        <div class="cb-stat-box is-mp" title="{{derived.mpBreakdown}}"><span>MP</span><strong>{{derived.mp}}</strong></div>
+        <div class="cb-stat-box" title="{{derived.fortitudeBreakdown}}"><span>Fort</span><strong>{{derived.fortitude}}</strong></div>
+        <div class="cb-stat-box" title="{{derived.willpowerBreakdown}}"><span>Will</span><strong>{{derived.willpower}}</strong></div>
+        <div class="cb-stat-box" title="{{derived.evasionBreakdown}}"><span>Evasion</span><strong>{{derived.evasion}}</strong></div>
+        <div class="cb-stat-box" title="{{derived.defenseBreakdown}}"><span>Defense</span><strong>{{derived.defense}}</strong></div>
+      </div>
+      <div class="cb-move-line">Move: {{derived.moveLimited}}m / {{derived.moveNormal}}m / {{derived.moveFull}}m</div>
+
+      <div class="cb-abil-mini">
+        {{#each abilityRows}}
+          <div><span>{{label}}</span><strong>{{score}}</strong><small>(+{{mod}})</small></div>
+        {{/each}}
+      </div>
+
+      <div class="cb-budget-box">
+        <div class="{{#if (lt derived.xpRemaining 0)}}is-neg{{/if}}"><span>XP Left</span><strong>{{derived.xpRemaining}}</strong></div>
+        <div class="{{#if (lt derived.moneyRemaining 0)}}is-neg{{/if}}"><span>Gamel Left</span><strong>{{derived.moneyRemaining}} G</strong></div>
+      </div>
+
+      <div class="cb-issues-box">
+        <div class="cb-issues-head">
+          <strong>Issues ({{issues.active.length}})</strong>
+          {{#if state.dismissedIssues.length}}
+            <button type="button" class="cb-link-btn" data-action="restore-issues">Restore</button>
+          {{/if}}
+        </div>
+        {{#if issues.active.length}}
+          <ul class="cb-issues-list">
+            {{#each issues.active}}
+              <li class="is-{{severity}}">
+                <button type="button" class="cb-issue-jump" data-action="go-step" data-step="{{step}}">{{message}}</button>
+                <button type="button" class="cb-issue-dismiss" data-action="dismiss-issue" data-id="{{id}}" title="Dismiss">×</button>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          <p class="cb-ok-msg"><i class="fas fa-check"></i> No active issues</p>
+        {{/if}}
+      </div>
+    </aside>
+  </div>
+
+  {{!-- Footer Navigation --}}
+  <footer class="cb-footer">
+    <button type="button" class="cb-btn" data-action="prev-step" {{#unless hasPrev}}disabled{{/unless}}>← Back</button>
+    <div class="cb-footer-right">
+      {{#if hasNext}}
+        <button type="button" class="cb-btn cb-btn-primary" data-action="next-step">Next →</button>
+      {{else}}
+        <button type="button" class="cb-btn cb-btn-primary" data-action="finish-character">
+          {{#if isEditingExisting}}Update Character{{else}}Create Character{{/if}}
+        </button>
+      {{/if}}
+    </div>
+  </footer>
+</div>

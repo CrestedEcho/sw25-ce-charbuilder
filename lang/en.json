@@ -1,0 +1,21 @@
+{
+  "SW25CB": {
+    "Title": "SW2.5 Character Creator",
+    "LevelUpTitle": "SW2.5 Level Up",
+    "OpenCreator": "Character Creator",
+    "OpenBuilder": "Builder",
+    "OpenLevelUp": "Level Up",
+    "Steps": {
+      "start": "Start",
+      "race": "Race & Background",
+      "abilities": "Abilities",
+      "classes": "Classes & Feats",
+      "equipment": "Starting Equipment",
+      "details": "Details",
+      "review": "Review"
+    },
+    "Created": "Created character {name}!",
+    "Updated": "Updated character {name}!",
+    "LeveledUp": "Applied level-up changes to {name}!"
+  }
+}

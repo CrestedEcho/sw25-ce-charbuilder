@@ -1,0 +1,35 @@
+name: Release Foundry Module
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package module.zip
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            VER=$(node -p "require('./module.json').version")
+            TAG="v${VER}"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          mkdir -p /tmp/pkg/sw25-ce-charbuilder
+          cp -r module.json README.md data lang scripts styles templates /tmp/pkg/sw25-ce-charbuilder/
+          (cd /tmp/pkg && zip -r "$GITHUB_WORKSPACE/module.zip" sw25-ce-charbuilder)
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" module.zip module.json \
+            --title "SW2.5 CE Character Creator $TAG" \
+            --notes "Release $TAG of Sword World 2.5 CE — Character Creator & Level-Up for Foundry VTT (v13–14)." \
+            || gh release upload "$TAG" module.zip module.json --clobber

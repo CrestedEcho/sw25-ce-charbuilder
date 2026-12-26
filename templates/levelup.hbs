@@ -1,0 +1,118 @@
+<div class="cb-shell cb-lu-shell">
+  <div class="cb-lu-body">
+    {{!-- Left Column: XP, Current Classes, Growths, Unlocks --}}
+    <section class="cb-lu-left">
+      <h2 class="cb-ribbon">XP &amp; Current Classes</h2>
+      <div class="cb-budget-box">
+        <div><span>Total XP</span><strong>{{mutations.nextTotalExp}}</strong></div>
+        <div><span>Pending Spend</span><strong>{{mutations.spentNow}}</strong></div>
+        <div class="{{#if xpOverspent}}is-neg{{/if}}"><span>XP Left</span><strong>{{mutations.xpLeft}}</strong></div>
+      </div>
+
+      <div class="cb-grid-2">
+        <label class="cb-num-field"><span>Add / Correct XP</span><input type="number" data-field="xpDelta" value="{{state.xpDelta}}" /></label>
+        <label class="cb-num-field"><span>Note / Session</span><input type="text" data-field="xpReason" value="{{state.xpReason}}" placeholder="e.g. Session 4 reward" /></label>
+      </div>
+
+      <h3 class="cb-subhead">Existing Classes (no refund below saved Lv)</h3>
+      <div class="cb-lu-class-list">
+        {{#each currentClasses}}
+          <div class="cb-class-row {{#if changed}}is-learned{{/if}}">
+            <div class="cb-class-name">
+              <img src="{{img}}" alt="{{name}}" />
+              <div>
+                <strong>{{name}}</strong>
+                <small>Saved Lv {{baseLevel}} · Table {{exptable}}{{#if nextCost}} · Next: {{nextCost}} XP{{/if}}</small>
+              </div>
+            </div>
+            <div class="cb-stepper-ctrl">
+              <button type="button" class="cb-mini-btn" data-action="cur-dec" data-index="{{@index}}" {{#unless canDec}}disabled{{/unless}}>−</button>
+              <span class="cb-lv-val">{{targetLevel}}</span>
+              <button type="button" class="cb-mini-btn" data-action="cur-inc" data-index="{{@index}}" {{#unless canInc}}disabled{{/unless}}>+</button>
+            </div>
+          </div>
+        {{/each}}
+      </div>
+
+      {{#if newClasses.length}}
+        <h3 class="cb-subhead">Newly Learned Classes</h3>
+        <div class="cb-lu-class-list">
+          {{#each newClasses}}
+            <div class="cb-class-row is-learned">
+              <div class="cb-class-name">
+                <img src="{{img}}" alt="{{name}}" />
+                <div><strong>{{name}}</strong><small>Table {{exptable}}{{#if nextCost}} · Next: {{nextCost}} XP{{/if}}</small></div>
+              </div>
+              <div class="cb-stepper-ctrl">
+                <button type="button" class="cb-mini-btn" data-action="new-dec" data-index="{{index}}">−</button>
+                <span class="cb-lv-val">{{targetLevel}}</span>
+                <button type="button" class="cb-mini-btn" data-action="new-inc" data-index="{{index}}" {{#unless canInc}}disabled{{/unless}}>+</button>
+              </div>
+            </div>
+          {{/each}}
+        </div>
+      {{/if}}
+
+      <div class="cb-unlock-preview">
+        <strong>Adv Lv:</strong> {{baseAdv}} → {{nextAdv}}
+        {{#if hpGain}} · <strong>+{{hpGain}} Max HP</strong> · <strong>+{{hpGain}} / 3 Fort &amp; Will</strong>{{/if}}
+      </div>
+
+      {{#if newlyUnlockedSlots.length}}
+        <h3 class="cb-subhead">Newly Unlocked Combat Feat Slots</h3>
+        {{#each newlyUnlockedSlots}}
+          <div class="cb-feat-slot-row">
+            <span class="cb-slot-badge">AL {{level}}</span>
+            <select data-field="newFeat.{{level}}">
+              <option value="">— Choose Combat Feat —</option>
+              {{#each ../feats}}
+                <option value="{{uuid}}" {{#if (eq ../picked.uuid uuid)}}selected{{/if}}>{{name}}</option>
+              {{/each}}
+            </select>
+          </div>
+        {{/each}}
+      {{/if}}
+
+      <h3 class="cb-subhead">Ability Growths (+1 per Growth)</h3>
+      <div class="cb-growth-grid">
+        {{#each growthRows}}
+          <div class="cb-growth-cell">
+            <strong>{{label}}</strong>
+            <small>Now: +{{current}}</small>
+            <div class="cb-stepper-ctrl">
+              <button type="button" class="cb-mini-btn" data-action="growth-dec" data-key="{{key}}">−</button>
+              <span>+{{add}}</span>
+              <button type="button" class="cb-mini-btn" data-action="growth-inc" data-key="{{key}}">+</button>
+            </div>
+          </div>
+        {{/each}}
+      </div>
+    </section>
+
+    {{!-- Right Column: Learn a New Class --}}
+    <section class="cb-lu-right">
+      <h2 class="cb-ribbon">Learn a New Class</h2>
+      <div class="cb-toolbar">
+        <input type="search" data-field="classSearch" value="{{classSearch}}" placeholder="Search classes from compendiums..." />
+      </div>
+      <div class="cb-class-grid">
+        {{#each learnable}}
+          <div class="cb-class-row">
+            <div class="cb-class-name">
+              <img src="{{img}}" alt="{{name}}" />
+              <div><strong>{{name}}</strong><small>Table {{exptable}} · Lv 1: {{firstCost}} XP</small></div>
+            </div>
+            <button type="button" class="cb-btn" data-action="learn-class" data-uuid="{{uuid}}">Learn</button>
+          </div>
+        {{/each}}
+      </div>
+    </section>
+  </div>
+
+  <footer class="cb-footer">
+    <button type="button" class="cb-btn" data-action="reset-pending">Reset Pending</button>
+    <button type="button" class="cb-btn cb-btn-primary" data-action="apply-levelup" {{#unless hasPending}}disabled{{/unless}}>
+      <i class="fas fa-arrow-up"></i> Apply Level-Up to Sheet
+    </button>
+  </footer>
+</div>
