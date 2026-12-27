@@ -1,0 +1,42 @@
+{
+  "id": "sw25-ce-charbuilder-test",
+  "title": "Sword World 2.5 CE Testing — Character Creator & Level-Up",
+  "description": "Experimental testing companion for the separate Sword World 2.5 CE Testing system. Enable only in disposable sw25-ce-test worlds.",
+  "version": "0.2.0-testing.1",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "CrestedEcho"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "sw25-ce-test",
+        "type": "system",
+        "compatibility": {
+          "minimum": "3.0.0-testing.1"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/charbuilder.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "url": "https://github.com/CrestedEcho/sw25-ce-charbuilder",
+  "manifest": "https://raw.githubusercontent.com/CrestedEcho/sw25-ce-charbuilder/testing-manifest/module.json",
+  "download": "https://github.com/CrestedEcho/sw25-ce-charbuilder/releases/download/testing-v0.2.0-testing.1/module.zip"
+}
