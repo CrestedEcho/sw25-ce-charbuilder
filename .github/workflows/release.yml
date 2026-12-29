@@ -1,28 +1,24 @@
-name: Release CE Testing Character Creator
+name: Release Foundry Module
 
 on:
   push:
-    branches: [testing]
+    branches: [main, release/ce45]
+    paths: [module.json, scripts/**, tests/**, data/**, templates/**, styles/**, .github/workflows/release.yml]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: sw25-ce-charbuilder-testing-release
+  group: sw25-ce-charbuilder-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/testing'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,81 +26,55 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Verify JavaScript syntax
         run: find scripts tests data -name '*.mjs' -print0 | xargs -0 -n1 node --check
-      - name: Calculate independent test version
+      - name: Determine release
         id: version
-        run: |
-          set -euo pipefail
-          VERSION="$(node --input-type=module <<'NODE'
-          import {execFileSync} from 'node:child_process';
-          const tags=execFileSync('git',['tag','--list','testing-v0.2.0-testing.*'],{encoding:'utf8'}).split('\n');
-          const highest=tags.reduce((max,t)=>Math.max(max,Number(t.match(/^testing-v0\.2\.0-testing\.(\d+)$/)?.[1]??0)),0);
-          process.stdout.write(`0.2.0-testing.${highest+1}`);
-          NODE
-          )"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=testing-v$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Package and verify test module
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pkg"
-          node tools/package-testing.mjs "$RUNNER_TEMP/staged" "$VERSION"
-          (cd "$RUNNER_TEMP/staged" && node --test tests/*.test.mjs && find scripts tests data -name '*.mjs' -print0 | xargs -0 -n1 node --check)
-          mkdir -p "$RUNNER_TEMP/pkg/sw25-ce-charbuilder-test"
-          cp -r "$RUNNER_TEMP/staged/"{module.json,README.md,data,lang,scripts,styles,templates} "$RUNNER_TEMP/pkg/sw25-ce-charbuilder-test/"
-          (cd "$RUNNER_TEMP/pkg" && zip -qr "$RUNNER_TEMP/module.zip" sw25-ce-charbuilder-test)
-          unzip -t "$RUNNER_TEMP/module.zip"
-          python3 - "$RUNNER_TEMP/module.zip" "$RUNNER_TEMP/pkg/sw25-ce-charbuilder-test/module.json" <<'PY'
-          import json, os, sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as z:
-              assert z.testzip() is None
-              base="sw25-ce-charbuilder-test/"
-              m=json.loads(z.read(base+"module.json"))
-              assert m==json.load(open(sys.argv[2]))
-              assert m["id"]=="sw25-ce-charbuilder-test"
-              assert m["relationships"]["systems"]==[{"id":"sw25-ce-test","type":"system","compatibility":{"minimum":"3.0.0-testing.15"}}]
-              assert m["version"]==os.environ["VERSION"]
-              assert m["manifest"]=="https://raw.githubusercontent.com/CrestedEcho/sw25-ce-charbuilder/testing-manifest/module.json"
-              assert m["download"]=="https://github.com/CrestedEcho/sw25-ce-charbuilder/releases/download/"+os.environ["TAG"]+"/module.zip"
-              for name in m["esmodules"]+m["styles"]+[l["path"] for l in m["languages"]]:
-                  assert base+name in z.namelist(), name
-              assert "modules/sw25-ce-charbuilder-test/templates/creator.hbs" in z.read(base+"scripts/apps/creator-app.mjs").decode()
-              assert "modules/sw25-ce-charbuilder-test/templates/levelup.hbs" in z.read(base+"scripts/apps/levelup-app.mjs").decode()
-          PY
-      - name: Publish immutable prerelease without changing stable latest
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v$(node -p "require('./module.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$TAG" ]]; then
+            echo "Tag must match module.json version"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "$TAG" > /dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists; leaving it unchanged."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package and verify module
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pkg/sw25-ce-charbuilder"
+          cp -r module.json README.md data lang scripts styles templates "$RUNNER_TEMP/pkg/sw25-ce-charbuilder/"
+          (cd "$RUNNER_TEMP/pkg" && zip -qr "$GITHUB_WORKSPACE/module.zip" sw25-ce-charbuilder)
+          unzip -t module.zip
+          python3 - <<'PY'
+          import json, os, zipfile
+          with zipfile.ZipFile("module.zip") as z:
+              assert z.testzip() is None
+              base="sw25-ce-charbuilder/"
+              manifest=json.loads(z.read(base+"module.json"))
+              assert "v"+manifest["version"]==os.environ["RELEASE_TAG"]
+              assert manifest==json.load(open("module.json"))
+              for name in manifest["esmodules"]+manifest["styles"]+[x["path"] for x in manifest["languages"]]:
+                  assert base+name in z.namelist(), name
+          PY
+      - name: Publish immutable release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" "$RUNNER_TEMP/module.zip" "$RUNNER_TEMP/pkg/sw25-ce-charbuilder-test/module.json" --target "$GITHUB_SHA" \
-            --draft --prerelease --latest=false --title "SW2.5 CE Testing Character Creator $TAG" \
-            --notes "Testing channel only. Install in a disposable CE Testing world. Requires sw25-ce-test; not a stable CE update."
+          gh release create "$TAG" module.zip module.json --target "$GITHUB_SHA" \
+            --draft --title "SW2.5 CE Character Creator $TAG" \
+            --notes "CE.45 character creator: native Birth & Backgrounds catalog, shared character rules and starting XP, improved selection and validated wizard/Level-Up workflows. Update the system and companion content first."
           assets="$(gh release view "$TAG" --json assets --jq '[.assets[].name] | sort | join(",")')"
           test "$assets" = "module.json,module.zip"
-          gh release edit "$TAG" --draft=false --prerelease --latest=false
-          test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
-          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" != "$TAG"
-      - name: Advance manifest-only testing update channel
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          manifest="$RUNNER_TEMP/pkg/sw25-ce-charbuilder-test/module.json"
-          blob="$(jq -n --rawfile content "$manifest" '{content:$content,encoding:"utf-8"}' | gh api --method POST "repos/$GH_REPO/git/blobs" --input - --jq .sha)"
-          tree="$(jq -n --arg sha "$blob" '{tree:[{path:"module.json",mode:"100644",type:"blob",sha:$sha}]}' | gh api --method POST "repos/$GH_REPO/git/trees" --input - --jq .sha)"
-          if old="$(gh api "repos/$GH_REPO/git/ref/heads/testing-manifest" --jq .object.sha 2>/dev/null)"; then
-            commit="$(jq -n --arg tree "$tree" --arg old "$old" --arg message "Publish $TAG manifest" '{message:$message,tree:$tree,parents:[$old]}' | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq .sha)"
-            jq -n --arg sha "$commit" '{sha:$sha,force:false}' | gh api --method PATCH "repos/$GH_REPO/git/refs/heads/testing-manifest" --input - >/dev/null
-          else
-            commit="$(jq -n --arg tree "$tree" --arg message "Publish $TAG manifest" '{message:$message,tree:$tree,parents:[]}' | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq .sha)"
-            jq -n --arg sha "$commit" '{ref:"refs/heads/testing-manifest",sha:$sha}' | gh api --method POST "repos/$GH_REPO/git/refs" --input - >/dev/null
-          fi
-          test "$(gh api "repos/$GH_REPO/git/ref/heads/testing-manifest" --jq .object.sha)" = "$commit"
-          gh api "repos/$GH_REPO/contents/module.json?ref=testing-manifest" --jq .content | base64 -d > "$RUNNER_TEMP/published-manifest.json"
-          cmp "$manifest" "$RUNNER_TEMP/published-manifest.json"
+          gh release edit "$TAG" --draft=false --latest

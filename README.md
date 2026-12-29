@@ -1,6 +1,10 @@
 # Sword World 2.5 CE — Character Creator & Level-Up
 
-Standalone Foundry VTT (v13–14) module for the **Sword World 2.5 (Crested Echo Edition)** (`sw25-ce`) system.
+Standalone Foundry VTT (v14) module for the **Sword World 2.5 (Crested Echo Edition)** (`sw25-ce`) system.
+
+## Release 0.3.0
+
+Uses the native Birth & Backgrounds catalog with CE.45 shared rules and starting XP accounting. Update CE and the matching compendium first. The original wizard and Level-Up workflows are retained.
 
 ## Features
 - **7-Step Character Creator Wizard:** Start & Creation Rules (Normal CR I & High-Level CR III p.73), Race & Background, Ability Scores (Dice Roll, Roll 3 Sets & Pick, or ET p.64 Point Buy), Classes/Combat Feats/Languages, Equipment Shop, Character Details, and Review & Export.
@@ -14,7 +18,7 @@ Paste this Manifest URL into Foundry's **Add-on Modules → Install Module** dia
 https://github.com/CrestedEcho/sw25-ce-charbuilder/releases/latest/download/module.json
 ```
 
-Requires SW25 CE `3.0.0-ce.43-release` or newer. Update the system before installing this module.
+Requires SW25 CE `3.0.0-ce.45-release` or newer. Update the system before installing this module.
 
 ### Safe guided workflow (v0.2.0)
 
