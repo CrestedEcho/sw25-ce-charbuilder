@@ -1,4 +1,5 @@
 import { ABIL_KEYS, DEFAULT_POINT_BUY_BUDGET } from "../../data/rules-data.mjs";
+import { verifyBackgroundSelection, requireBackgroundClasses } from "./background-catalog.mjs";
 import { computeDerivedStats } from "./derived.mjs";
 import { expTableFor, totalLevelUpXpCost, cumulativeSpent, unlockedFeatSlots, adventurerLevel } from "./exp.mjs";
 
@@ -66,7 +67,7 @@ export function buildActorUpdateData(state) {
     "system.mp.value": derived.mp,
     "system.background": [state.details?.history, state.details?.motivation].filter(Boolean).join("\n\n"),
     "system.biography": state.details?.biography ?? "",
-    [`flags.${FLAG_SCOPE}.state`]: { creationType:state.creationType, selectedRace:state.race?.name, background:state.background?.name, overrideReason:state.overrideReason??"" },
+    [`flags.${FLAG_SCOPE}.state`]: { creationType:state.creationType, selectedRace:state.race?.name, background:state.background?.name, ...(state.background?.uuid?{backgroundUuid:state.background.uuid,backgroundBirthId:state.background.birthId,backgroundChoice:state.background.optionIndex}:{}), overrideReason:state.overrideReason??"" },
     [`flags.${FLAG_SCOPE}.xpLog`]: [...(state.xpLog ?? [])],
   };
 
@@ -81,6 +82,21 @@ export function buildActorUpdateData(state) {
   return update;
 }
 
+/** Refuse class budget/category changes after the user chose a source.
+ * The preview's top-level exptable and skilltype are cached metadata, not
+ * authority. A changed source requires another catalog selection/review.
+ */
+export function verifyResolvedClassMetadata(entry,doc) {
+  if(doc?.type!=="skill"||doc.name!==entry.name)throw Error("Catalog class identity changed for "+entry.name+". Refresh and re-select.");
+  const table=d=>String(d??"").trim().toUpperCase();
+  const skilltype=d=>String(d??"").trim()||"otherskill";
+  const sourceTable=table(doc.system?.exptable),sourceType=skilltype(doc.system?.skilltype);
+  if((entry.system?.exptable!=null&&table(entry.system.exptable)!==sourceTable)||
+     (entry.exptable!=null&&expTableFor(entry)!==expTableFor(doc))||
+     (entry.system?.skilltype!=null&&skilltype(entry.system.skilltype)!==sourceType)||
+     (entry.skilltype!=null&&skilltype(entry.skilltype)!==sourceType))
+    throw Error("Class XP table or category changed for "+entry.name+". Refresh and re-select the class/background before creating.");
+}
 /**
  * Build the list of embedded Item creation payloads (skills, combat feats, languages, equipment, shards)
  * from wizard state. Race item itself is created separately (or first) so sw25-ce's applyRace hook
@@ -99,9 +115,26 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}, {strict=false}=
     return fallback;
   };
 
+  // Reference only: base attributes, classes and XP are calculated below /
+  // actor update. Embedding the native document must not apply the birth
+  // from scratch again.
+  if(state.background?.uuid){
+    const doc=resolvedDocs[state.background.uuid];
+    verifyBackgroundSelection(state.background,doc,state.race);
+    requireBackgroundClasses(state.background,state.classes??[]);
+    const background=structuredClone(doc);
+    delete background._id;delete background.folder;delete background._stats;delete background.uuid;delete background._key;
+    background.flags??={};
+    background.flags["sw25-ce"]={...(background.flags["sw25-ce"]??{}),backgroundChoice:state.background.optionIndex,backgroundApplied:true};
+    background.flags.core={...(background.flags.core??{}),sourceId:state.background.uuid};
+    items.push(background);
+  }
+
   // Classes (skill items)
   for (const c of state.classes ?? []) {
     if ((Number(c.level) || 0) <= 0) continue;
+    const authoritative=c.uuid&&resolvedDocs[c.uuid];
+    if(strict&&authoritative)verifyResolvedClassMetadata(c,authoritative);
     const item = cloneDoc(c.uuid, {
       name: c.name,
       type: "skill",
@@ -109,8 +142,9 @@ export function buildEmbeddedItemsData(state, resolvedDocs = {}, {strict=false}=
       system: { exptable: expTableFor(c), skilltype: c.skilltype || "otherskill" },
     });
     item.system.skilllevel = Number(c.level);
-    item.system.exptable = expTableFor(c);
-    if (c.skilltype) item.system.skilltype = c.skilltype;
+    item.system.exptable = expTableFor(authoritative||c);
+    if(authoritative?.system?.skilltype)item.system.skilltype=authoritative.system.skilltype;
+    else if (c.skilltype) item.system.skilltype = c.skilltype;
     items.push(item);
   }
 

@@ -44,7 +44,7 @@ m.title="Sword World 2.5 CE Testing — Character Creator & Level-Up";
 m.description="Experimental testing companion for the separate Sword World 2.5 CE Testing system. Enable only in disposable sw25-ce-test worlds.";
 m.version=version;
 m.compatibility={minimum:"14",verified:"14"};
-m.relationships.systems=[{id:systemId,type:"system",compatibility:{minimum:"3.0.0-testing.1"}}];
+m.relationships.systems=[{id:systemId,type:"system",compatibility:{minimum:"3.0.0-testing.15"}}];
 m.manifest=manifestURL;
 m.download=downloadURL;
 fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n");

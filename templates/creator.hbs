@@ -88,12 +88,16 @@
             </div>
 
             <h3 class="cb-subhead">Birth &amp; Background ({{births.length}} options)</h3>
+            {{#if backgroundNotice}}<p class="cb-muted">{{backgroundNotice}}</p>{{/if}}
             <div class="cb-birth-list">
               {{#each births}}
-                <button type="button" class="cb-birth-row {{#if selected}}is-selected{{/if}}" data-action="select-birth" data-birth-id="{{id}}">
+                <button type="button" class="cb-birth-row {{#if selected}}is-selected{{/if}}" data-action="select-birth" data-birth-id="{{id}}" {{#if missingClasses.length}}disabled{{/if}}>
                   <div class="cb-birth-main">
                     <strong>{{name}}</strong>
-                    <span class="cb-muted">{{table}}{{#if roll}} ({{roll}}){{/if}}</span>
+                    <span class="cb-muted">{{table}}{{#if roll}} ({{roll}}){{/if}}{{#if source}} · {{source}}{{/if}}</span>
+                    {{#if reference}}<span class="cb-muted">Reference / review · GM approval required</span>{{/if}}
+                    {{#if missingClasses.length}}<span class="cb-muted">Required class unavailable: {{#each missingClasses}}{{#unless @first}}, {{/unless}}{{this}}{{/each}}</span>{{/if}}
+                    {{#if bundled}}<span class="cb-muted">Bundled compatibility entry</span>{{/if}}
                   </div>
                   <div class="cb-birth-meta">
                     <span>Skill {{skill}} / Body {{body}} / Mind {{mind}}</span>

@@ -64,7 +64,7 @@ jobs:
               m=json.loads(z.read(base+"module.json"))
               assert m==json.load(open(sys.argv[2]))
               assert m["id"]=="sw25-ce-charbuilder-test"
-              assert m["relationships"]["systems"]==[{"id":"sw25-ce-test","type":"system","compatibility":{"minimum":"3.0.0-testing.1"}}]
+              assert m["relationships"]["systems"]==[{"id":"sw25-ce-test","type":"system","compatibility":{"minimum":"3.0.0-testing.15"}}]
               assert m["version"]==os.environ["VERSION"]
               assert m["manifest"]=="https://raw.githubusercontent.com/CrestedEcho/sw25-ce-charbuilder/testing-manifest/module.json"
               assert m["download"]=="https://github.com/CrestedEcho/sw25-ce-charbuilder/releases/download/"+os.environ["TAG"]+"/module.zip"

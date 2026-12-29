@@ -5,11 +5,11 @@ import {
   HIGH_LEVEL_TABLE,
   HISTORY_PROMPTS,
   MOTIVATION_PROMPTS,
-  birthsForRace,
 } from "../../data/rules-data.mjs";
+import { catalogBirthsForRace, classForBackground, requireBackgroundClasses, verifyBackgroundSelection } from "../rules/background-catalog.mjs";
 import { loadCatalog, clearCatalogCache, resolveUuids } from "../compendium-loader.mjs";
 import { parseRaceDice, pointBuyCostForRoll, pointBuySummary } from "../rules/abilities.mjs";
-import { buildActorUpdateData, buildEmbeddedItemsData, createDefaultState } from "../rules/actor-export.mjs";
+import { buildActorUpdateData, buildEmbeddedItemsData, createDefaultState, verifyResolvedClassMetadata } from "../rules/actor-export.mjs";
 import { computeDerivedStats } from "../rules/derived.mjs";
 import { classExpCost, expTableFor, levelStepCost, unlockedFeatSlots } from "../rules/exp.mjs";
 import { requireCoreRules } from "../rules/ce-bridge.mjs";
@@ -80,7 +80,8 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       .filter((r) => !rq || r.name.toLowerCase().includes(rq) || r.source.toLowerCase().includes(rq))
       .map((r) => ({ ...r, selected: this.builderState.race?.uuid === r.uuid || this.builderState.race?.name === r.name }));
 
-    const births = birthsForRace(this.builderState.race?.name ?? "").map((b) => ({
+    const {births:birthOptions,notice:backgroundNotice}=catalogBirthsForRace(this.catalog,this.builderState.race);
+    const births = birthOptions.map((b) => ({
       ...b,
       selected: this.builderState.background?.id === b.id,
       classText: b.classes?.length ? b.classes.map((c) => `${c.name} Lv ${c.level}`).join(", ") : "None",
@@ -101,11 +102,12 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       .filter((s) => !cq || s.name.toLowerCase().includes(cq))
       .map((s) => {
         const picked = classByName.get(s.name.toLowerCase());
+        const catalogSkill=this.catalog.skillsByUuid?.get(picked?.uuid)??s;
         const level = picked?.level ?? 0;
         const freeLevel = picked?.freeLevel ?? 0;
-        const nextCost = level < 15 ? levelStepCost(s.exptable, level + 1) : 0;
-        const spent = level > freeLevel ? classExpCost(s.exptable, level, freeLevel) : 0;
-        return { ...s, level, freeLevel, nextCost, spent, canDec: level > freeLevel, canInc: level < 15 };
+        const nextCost = level < 15 ? levelStepCost(catalogSkill.exptable, level + 1) : 0;
+        const spent = level > freeLevel ? classExpCost(catalogSkill.exptable, level, freeLevel) : 0;
+        return { ...catalogSkill, level, freeLevel, nextCost, spent, canDec: level > freeLevel, canInc: level < 15 };
       });
 
     // Combat Feat slots
@@ -153,6 +155,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       activeHighLevel: HIGH_LEVEL_TABLE.find((r) => r.id === String(this.builderState.highLevelTarget)) ?? HIGH_LEVEL_TABLE[0],
       races,
       births,
+      backgroundNotice,
       abilityRows,
       pointBuy: pb,
       rolledSets: this.rolledSets,
@@ -250,12 +253,18 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
       return this.render();
     }
     if (action === "select-birth") {
-      const births = birthsForRace(this.builderState.race?.name ?? "");
+      const {births}=catalogBirthsForRace(this.catalog,this.builderState.race);
       const birth = births.find((b) => b.id === el.dataset.birthId);
       if (!birth) return;
+      if(birth.missingClasses?.length)return ui.notifications.warn("Missing required class: "+birth.missingClasses.join(", ")+". Refresh the catalog or select another background.");
       this.builderState.background = birth;
       this.builderState.featSlots={}; this.builderState.extraFeats=[];
-      if(birth.custom) this._applyBackgroundClasses([]);
+      if(birth.custom){
+        this._applyBackgroundClasses([]);
+        this.builderState.bases={skill:birth.skill,body:birth.body,mind:birth.mind};
+        if(this.builderState.creationType==="normal")this.builderState.startingXp=birth.xp;
+        else this._applyHighLevelPreset(this.builderState.highLevelTarget||"3-4");
+      }
       if (!birth.custom) {
         this.builderState.bases = { skill: birth.skill, body: birth.body, mind: birth.mind };
         for(const key of Object.keys(this.builderState.bases)) if(typeof this.builderState.bases[key]==="string"){
@@ -470,7 +479,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     // Reconcile old free classes instead of silently granting extra XP.
     this.builderState.classes=this.builderState.classes.map(c=>({...c,level:c.level-(c.freeLevel??0),freeLevel:0})).filter(c=>c.level>0);
     for (const bc of bgClasses) {
-      const skill = this.catalog.skills.find((s) => s.name.toLowerCase() === bc.name.toLowerCase());
+      const skill = this.builderState.background?.uuid?classForBackground(bc,this.catalog):this.catalog.skills.find((s) => s.name.toLowerCase() === bc.name.toLowerCase());
       let entry = this.builderState.classes.find((c) => c.name.toLowerCase() === bc.name.toLowerCase());
       if(!skill) {ui.notifications.warn("Missing required class: "+bc.name+". Refresh catalog before creating.");continue;}
       if (!entry) {
@@ -485,6 +494,9 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
         };
         this.builderState.classes.push(entry);
       } else {
+        // A native row grants the exact referenced class, not another
+        // same-name world copy. Keep any paid levels, replace metadata.
+        if(this.builderState.background?.uuid)Object.assign(entry,{uuid:skill.uuid,name:skill.name,img:skill.img,exptable:skill.exptable,skilltype:skill.skilltype,system:skill.system,flags:skill.flags});
         entry.freeLevel = bc.level;
         entry.level += bc.level;
       }
@@ -508,6 +520,7 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
     try {
       const ce=requireCoreRules();
       if(!ce.applyRace||!ce.equipToSlot||!ce.slotAccepts||!ce.ensureDefaultChecks)throw new Error("Updated CE race and equipment APIs unavailable.");
+      requireBackgroundClasses(this.builderState.background,this.builderState.classes,this.catalog);
       const issues=evaluateIssues(this.builderState,computeDerivedStats(this.builderState));
       const blocked=blockingIssues(issues);
       if(blocked.length){
@@ -516,13 +529,20 @@ export class CharacterCreatorApp extends HandlebarsApplicationMixin(ApplicationV
         if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Approve rule deviations"},content:"Create this new character with the explicitly recorded GM override?",rejectClose:false}))return;
       }
       const uuids=[this.builderState.race?.uuid,...this.builderState.classes.filter(c=>c.level>0).map(c=>c.uuid),...Object.values(this.builderState.featSlots).map(f=>f?.uuid),...this.builderState.extraFeats.map(f=>f.uuid),...this.builderState.equipment.map(e=>e.uuid)];
+      if(this.builderState.background?.uuid)uuids.push(this.builderState.background.uuid);
       const resolved=await resolveUuids(uuids);
       if(uuids.some(u=>!u||!resolved[u]))throw new Error("One or more catalog entries cannot be resolved. Refresh catalog and re-select.");
       const expected=[[this.builderState.race,"race"],...this.builderState.classes.filter(c=>c.level>0).map(c=>[c,"skill"]),...Object.values(this.builderState.featSlots).map(f=>[f,"combatability"]),...this.builderState.extraFeats.map(f=>[f,"combatability"]),...this.builderState.equipment.map(e=>[e,e.type])];
       for(const [entry,type] of expected){
         const doc=resolved[entry.uuid];
         if(doc.type!==type||doc.name!==entry.name)throw new Error("Catalog identity changed for "+entry.name+". Refresh and re-select.");
+        if(type==="skill")verifyResolvedClassMetadata(entry,doc);
         entry.system=doc.system;entry.flags=doc.flags;
+        if(type==="skill"){entry.exptable=expTableFor(doc);entry.skilltype=doc.system?.skilltype||"otherskill";}
+      }
+      if(this.builderState.background?.uuid){
+        verifyBackgroundSelection(this.builderState.background,resolved[this.builderState.background.uuid],this.builderState.race);
+        requireBackgroundClasses(this.builderState.background,this.builderState.classes);
       }
       // The resolved documents are authoritative even when catalog changed during a wizard session.
       const postErrors=blockingIssues(evaluateIssues(this.builderState,computeDerivedStats(this.builderState)));

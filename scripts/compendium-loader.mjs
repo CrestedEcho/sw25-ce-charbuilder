@@ -1,3 +1,4 @@
+import { summarizeBackground } from "./rules/background-catalog.mjs";
 import { expTableFor } from "./rules/exp.mjs";
 
 const EQUIP_TYPES = new Set(["weapon", "armor", "accessory", "item", "consumable"]);
@@ -100,8 +101,16 @@ export async function loadCatalog(force = false) {
   const skills = new Map();
   const feats = new Map();
   const equipment = new Map();
+  const backgrounds=new Map(),skillsByUuid=new Map();
+  let backgroundPackAvailable=false;
 
   const ingest = (doc, sourceLabel) => {
+    if(doc.type==="background"){
+      const bg=summarizeBackground(doc,sourceLabel);
+      if(bg&&!backgrounds.has(bg.birthId))backgrounds.set(bg.birthId,bg);
+      return;
+    }
+    if(doc.type==="skill"&&doc.uuid)skillsByUuid.set(doc.uuid,summarizeSkill(doc,sourceLabel));
     const key = `${doc.type}::${String(doc.name || "").trim().toLowerCase()}`;
     if (doc.type === "race" && !races.has(key)) races.set(key, summarizeRace(doc, sourceLabel));
     else if (doc.type === "skill" && !skills.has(key)) skills.set(key, summarizeSkill(doc, sourceLabel));
@@ -115,9 +124,15 @@ export async function loadCatalog(force = false) {
   }
 
   // 2. All Item compendium packs
-  for (const pack of game.packs ?? []) {
+  const packs=Array.from(game.packs??[]);
+  const official=p=>String(p.collection??"")==="sw25-compendium.sw-backgrounds";
+  // World-homebrew birthId override remains first. Within compendia the
+  // designated content pack precedes other packs (without changing item precedence).
+  packs.sort((a,b)=>Number(official(b))-Number(official(a)));
+  for (const pack of packs) {
     if (pack.documentName !== "Item") continue;
     const label = pack.metadata?.label || pack.collection;
+    if(String(pack.collection??"").split(".").at(-1)==="sw-backgrounds")backgroundPackAvailable=true;
     try {
       const index = await pack.getIndex({
         fields: [
@@ -148,9 +163,12 @@ export async function loadCatalog(force = false) {
           "system.dodge",
           "system.power",
           "system.description",
+          "system.title","system.raceName","system.raceKeys","system.birthId","system.table","system.roll",
+          "system.source","system.status","system.base","system.unspentXp","system.classOptions",
         ],
       });
       for (const entry of index) {
+        if(entry.type==="background")backgroundPackAvailable=true;
         const uuid = entry.uuid || `Compendium.${pack.collection}.Item.${entry._id}`;
         ingest({ ...entry, uuid }, label);
       }
@@ -165,6 +183,7 @@ export async function loadCatalog(force = false) {
     skills: [...skills.values()].sort(byName),
     feats: [...feats.values()].sort(byName),
     equipment: [...equipment.values()].sort(byName),
+    backgrounds:[...backgrounds.values()],backgroundPackAvailable,skillsByUuid,
   };
   return _cache;
 }

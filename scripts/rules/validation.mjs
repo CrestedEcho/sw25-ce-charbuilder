@@ -92,7 +92,7 @@ export function evaluateIssues(state = {}, derived = {}) {
   }
   for(const v of Object.values(state.bases??{})) if(v===""||!Number.isInteger(Number(v))||Number(v)<0)push("base-invalid","error","abilities","Roll or choose valid numeric background base scores.");
   if(!state.background?.name)push("background-required","error","race","Select a background.");
-  for(const required of state.background?.classes??[]) if(!(state.classes??[]).some(c=>c.name===required.name&&c.level>=required.level))push("background-class-"+required.name,"error","classes",required.name+" is required by this background.");
+  for(const required of state.background?.classes??[]) if(!(state.classes??[]).some(c=>c.name===required.name&&c.level>=required.level&&(!state.background?.uuid||(c.uuid===required.uuid&&Number(c.freeLevel)===required.level))))push("background-class-"+required.name,"error","classes",required.name+" is required by this background.");
   const preset=HIGH_LEVEL_TABLE.find(x=>x.id===state.highLevelTarget);
   const high=state.creationType==="highlevel";
   const maxLevel=high?Number(String(state.highLevelTarget).match(/-(\d+)/)?.[1]??15):2;
@@ -100,6 +100,8 @@ export function evaluateIssues(state = {}, derived = {}) {
   if(derived.advLevel<minLevel || derived.advLevel>maxLevel)push("creation-tier","error","classes","Adventurer level is outside the selected creation tier.");
   const expectedXP=Number(state.background?.xp??3000)+(high?Number(preset?.additionalXp??0):0);
   if(Number(state.startingXp)!==expectedXP || Number(state.xpCorrection)!==0 || Number(state.startingMoney)!==(high?preset?.gamel:1200) || Number(state.startingGrowths)!==(high?preset?.growths:0) || Number(state.reputation)!==(high?preset?.rep:0) || Number(state.abyssShards)!==(high?preset?.abyssShards:0) || Number(state.swordShards)!==0)push("creation-budget","error","start","Changing preset campaign resources requires GM override.");
+  if(state.background?.reference||(state.background?.uuid&&state.background.status!=="2.5"))push("reference-background","error","race","This reference/review background requires explicit GM approval.");
+  if(state.background?.uuid&&state.background?.missingClasses?.length)push("missing-background-class","error","classes","Missing linked background classes: "+state.background.missingClasses.join(", "));
   if(state.background?.custom)push("custom-background","error","race","Custom backgrounds require GM approval.");
   if(state.background && !state.background.custom) {
     const bases=["skill","body","mind"];
